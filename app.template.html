@@ -1938,7 +1938,7 @@ async function applyUpdate(){
      直接丟 TwseBlocked,讓呼叫端停下來、把「幾分鐘後再試」告訴使用者。
    伺服器有正常回 JSON(就算是「查無資料」)不算失敗。 */
 const TWSE_GAP_MS = 2000;
-const TWSE_TIMEOUT_MS = 20000;
+let TWSE_TIMEOUT_MS = 20000;   // let:測試(tests/twsehang.js)改短
 const TWSE_FAIL_LIMIT = 5;
 const TWSE_COOLDOWN_MS = 20 * 60000;
 const TWSE_COOLDOWN_KEY = 'financeTwseCooldownUntil';

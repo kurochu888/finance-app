@@ -878,8 +878,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這台裝置的瀏覽器裡,不會上傳到任何地方,也不需要登入。';
-const BUILD_VERSION = '2026-11-30 · df3844d49d';
-const BUILD_HASH = 'df3844d49d';
+const BUILD_VERSION = '2026-11-30 · 606d5dcb42';
+const BUILD_HASH = '606d5dcb42';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -1972,7 +1972,7 @@ async function applyUpdate(){
      直接丟 TwseBlocked,讓呼叫端停下來、把「幾分鐘後再試」告訴使用者。
    伺服器有正常回 JSON(就算是「查無資料」)不算失敗。 */
 const TWSE_GAP_MS = 2000;
-const TWSE_TIMEOUT_MS = 20000;
+let TWSE_TIMEOUT_MS = 20000;   // let:測試(tests/twsehang.js)改短
 const TWSE_FAIL_LIMIT = 5;
 const TWSE_COOLDOWN_MS = 20 * 60000;
 const TWSE_COOLDOWN_KEY = 'financeTwseCooldownUntil';

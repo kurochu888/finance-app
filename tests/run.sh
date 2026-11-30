@@ -21,6 +21,9 @@ echo
 echo "=== 加權指數模擬正2(可拆) ==="
 node indexsim.js | tail -1 || fail=1
 echo
+echo "=== 證交所網址不回應時逾時、不卡住後面的請求 ==="
+node twsehang.js || fail=1
+echo
 echo "=== 新版提示(checkForUpdate) ==="
 node update.js || fail=1
 echo
