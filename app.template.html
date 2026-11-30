@@ -1832,8 +1832,9 @@ function knownCats(){
    資料來源:臺灣證券交易所公開資訊,取的是「最近一個交易日收盤價」,
    不是即時報價。Artifact 版的 CSP 擋外部請求,該版本不提供這個功能。 */
 const QUOTES_ENABLED = /*QUOTES_ENABLED*/;
-const TWSE_STOCK = 'https://www.twse.com.tw/exchangeReport/STOCK_DAY?response=json&stockNo=';
-const TWSE_INDEX = 'https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json';
+// 2026-11 證交所舊路徑 indicesReport/ 不回應(連線掛著、不回錯誤),報價整個卡住一個月;改用 rwd/zh/ 新路徑(格式相同)
+const TWSE_STOCK = 'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?response=json&stockNo=';
+const TWSE_INDEX = 'https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?response=json';
 const QUOTE_TS_KEY = 'financeQuoteFetchedAt';
 
 let quoteBusy = false;
@@ -1937,6 +1938,7 @@ async function applyUpdate(){
      直接丟 TwseBlocked,讓呼叫端停下來、把「幾分鐘後再試」告訴使用者。
    伺服器有正常回 JSON(就算是「查無資料」)不算失敗。 */
 const TWSE_GAP_MS = 2000;
+const TWSE_TIMEOUT_MS = 20000;
 const TWSE_FAIL_LIMIT = 5;
 const TWSE_COOLDOWN_MS = 20 * 60000;
 const TWSE_COOLDOWN_KEY = 'financeTwseCooldownUntil';
@@ -1956,8 +1958,12 @@ function twseJson(url){
     const wait = twseLastAt + TWSE_GAP_MS - Date.now();
     if (wait > 0) await sleep(Math.min(wait, TWSE_GAP_MS));
     twseLastAt = Date.now();
+    // 一定要有逾時:所有證交所請求排同一條隊伍,一個不回應的請求會讓後面全部(報價、回補、休市日)永遠等下去
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), TWSE_TIMEOUT_MS) : null;
+    if (timer && timer.unref) timer.unref();
     try{
-      const res = await fetch(url);
+      const res = await fetch(url, ctl ? { signal: ctl.signal } : undefined);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = await res.json();
       twseFails = 0;
@@ -1969,7 +1975,9 @@ function twseJson(url){
         diag('證交所', `連續失敗 ${TWSE_FAIL_LIMIT} 次,暫停 ${Math.round(TWSE_COOLDOWN_MS / 60000)} 分鐘(最後一次:${e && e.message || e})`);
         throw new TwseBlocked(twseCooldownMsg());
       }
-      throw e;
+      throw (e && e.name === 'AbortError') ? new Error('逾時 ' + TWSE_TIMEOUT_MS / 1000 + ' 秒沒回應') : e;
+    }finally{
+      if (timer) clearTimeout(timer);
     }
   };
   const p = twseQueue.then(run, run);
