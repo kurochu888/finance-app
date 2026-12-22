@@ -4416,6 +4416,10 @@ function renderHelp(){
       <div class="formula">HOLD 時:收盤 &lt; 快線 × 出場緩衝 → 出場,轉入 WAIT_RECOVER
 非 HOLD 時:站回快線且斜率轉正,或強力反彈 → 一次補滿倉位,轉入 HOLD(優先判斷)
            否則,跌破「加碼間距」且還沒加滿層數 → 加碼一層,維持 WAIT_RECOVER</div>
+      <p><strong>先到先轉回</strong>(只是參考,不影響訊號、曝險卡、回測):標的清單裡有 0050 的話,正2 接刀中(或觀望)時多列一行。
+      這一輪(正2 出場那天之後)0050 先轉回續抱 → 顯示「已轉回 ✓ 可以全進」,不用等正2 自己轉回;正2 先轉回就照原本規則。
+      0050 還在接刀中時列出 0050 的轉回價位;0050 這一輪根本沒出場的話,沒有「轉回」可以等,只能等正2 自己轉回。
+      twbt 回測同一套規則:00631L 1990 年起(含模擬)年化 22.9% → 24.0%、最大回撤不變;2015 年起的真實資料幾乎一樣。</p>
       <p>每檔另外列<strong>回撤</strong>(只是參考,不影響訊號):目前回撤 = 最後收盤 ÷ 期間最高收盤 − 1;最大回撤 = 期間內從高點跌到低點最深的一次。
       期間是 app 存的收盤價(約 4 年);按過「抓完整歷史」(回測卡)的話從上市起算。價格都是分割還原過的。</p>
       <p>五個參數各自在管什麼:</p>
@@ -4749,6 +4753,35 @@ function computeTrend(it){
            addLine, addPct, reboundLine, reboundPct, aboveFast, slopeOk };
 }
 const computeAllTrends = () => activeInstruments().map(computeTrend);
+
+/* 先到先轉回(2026-12-22 使用者要的):正2 接刀中時,0050 跟正2 誰先轉回續抱,就把留著的錢全部進場。
+   **只是顯示**,不改正2 自己的狀態機、曝險卡、提醒、回測;規則跟 twbt 的 TrendBacktest(follow="0050") 同一套:
+   正2 這一輪接刀(exitDate 之後,當天不算)0050 出現過轉回續抱 → 已經觸發,一輪只算一次。
+   it = 正2 那檔,t = 它的 computeTrend(),lead = 0050 的 computeTrend()。不適用(1 倍、續抱中、沒有 0050、
+   0050 歷史不夠)回傳 null;否則 {state:'fired', date} / {state:'wait', line, pct, maFast, aboveFast, slopeOk} /
+   {state:'leadHold'}(0050 這一輪沒出場,轉不回,只能等正2 自己轉回)。 */
+const FOLLOW_LEAD_ID = '0050';
+function followSignal(it, t, lead){
+  if (!it || !t || !lead || (Number(it.leverage) || 1) < 2 || t.status === 'HOLD') return null;
+  if (t.barsAvailable < t.barsNeeded || lead.barsAvailable < lead.barsNeeded) return null;
+  const since = t.status === 'WAIT_RECOVER' ? t.exitDate : '';
+  if (lead.recoverDate && lead.recoverDate > since) return { state: 'fired', date: lead.recoverDate };
+  if (lead.status === 'HOLD') return { state: 'leadHold' };
+  return { state: 'wait', line: lead.reboundLine, pct: lead.reboundPct, maFast: lead.maFast, aboveFast: lead.aboveFast, slopeOk: lead.slopeOk };
+}
+function followSignalRows(it, t, trends){
+  const leadIt = activeInstruments().find(x => String(x.id || '').toUpperCase() === FOLLOW_LEAD_ID && x !== it);
+  const lead = leadIt && trends.find(x => x.key === leadIt.key);
+  const f = followSignal(it, t, lead);
+  if (!f) return '';
+  const label = `先到先轉回(看 ${FOLLOW_LEAD_ID})`;
+  if (f.state === 'fired')
+    return `<div class="row sub"><span class="label">${label}</span><span class="val pos">${esc(f.date)} ${FOLLOW_LEAD_ID} 已轉回 ✓ 可以全進</span></div>`;
+  if (f.state === 'leadHold')
+    return `<div class="row sub"><span class="label">${label}</span><span class="val">${FOLLOW_LEAD_ID} 這一輪沒出場,等這檔自己轉回</span></div>`;
+  if (f.line == null) return '';
+  return `<div class="row sub"><span class="label">${label}</span><span class="val">${FOLLOW_LEAD_ID} 轉回 ${f.line.toFixed(2)}(再漲 ${Math.max(0, f.pct).toFixed(1)}%)・或連兩天站上快線 ${f.maFast.toFixed(2)}(${f.aboveFast ? '已站上' : '還沒'}・快線${f.slopeOk ? '沒往下' : '還在往下'})</span></div>`;
+}
 
 /* ===================== 均線策略回測 =====================
    拿「訊號」分頁同一套均線判斷規則,從頭到尾套用在完整歷史價格上,算出「照訊號進出」
@@ -5940,7 +5973,8 @@ function renderTrendTab(){
     ${renderTrendChangeAlerts()}
     ${renderExposurePlanCard()}
     ${cardOpen('sg-trend', `均線趨勢訊號`, {})}
-      <details class="tip" style="margin-bottom:12px;"><summary>這個訊號怎麼用</summary><div class="body">只顯示訊號,不會自動買賣——參考「距出場線」(續抱中)或「下一層加碼」「轉回續抱」(接刀中)的價位自己決定要不要動作。價位是用今天的均線估明天的,均線每天會再動一點,實際買賣一樣記在「紀錄」分頁。</div></details>
+      <details class="tip" style="margin-bottom:12px;"><summary>這個訊號怎麼用</summary><div class="body">只顯示訊號,不會自動買賣——參考「距出場線」(續抱中)或「下一層加碼」「轉回續抱」(接刀中)的價位自己決定要不要動作。價位是用今天的均線估明天的,均線每天會再動一點,實際買賣一樣記在「紀錄」分頁。
+        有加 0050 的話,正2 接刀中會多一列「先到先轉回」:0050 或這檔誰先轉回續抱,就可以把留著的錢全部進場(只是提醒,不改這檔自己的訊號跟曝險卡)。</div></details>
       ${trends.map(t => {
         const it = findInstrumentByKey(t.key);
         if (!it) return '';
@@ -5974,7 +6008,8 @@ function renderTrendTab(){
             : `<div class="row sub"><span class="label">已加碼層數</span><span class="val">${t.pyramidCount} / ${t.params.pyramidLevels}</span></div>
               <div class="row sub"><span class="label">下一層加碼</span><span class="val">${t.reboundLine == null ? '—' : t.addLine == null ? '已加滿' : `${t.addLine.toFixed(2)}(再跌 ${t.addPct.toFixed(1)}%)`}</span></div>
               <div class="row sub"><span class="label">轉回續抱</span><span class="val">${t.reboundLine == null ? '—' : `${t.reboundLine.toFixed(2)}(再漲 ${Math.max(0, t.reboundPct).toFixed(1)}%)`}</span></div>
-              ${t.reboundLine == null ? '' : `<div class="row sub"><span class="label">或連兩天站上快線 ${t.maFast.toFixed(2)}</span><span class="val">今天${t.aboveFast ? '已站上 ✓' : '還沒 ✗'}・快線${t.slopeOk ? '沒往下 ✓' : '還在往下 ✗'}</span></div>`}`}
+              ${t.reboundLine == null ? '' : `<div class="row sub"><span class="label">或連兩天站上快線 ${t.maFast.toFixed(2)}</span><span class="val">今天${t.aboveFast ? '已站上 ✓' : '還沒 ✗'}・快線${t.slopeOk ? '沒往下 ✓' : '還在往下 ✗'}</span></div>`}
+              ${followSignalRows(it, t, trends)}`}
         </div>`;
       }).join('')}
       ${QUOTES_ENABLED ? fold('backfill', '歷史價格補不齊?', `
