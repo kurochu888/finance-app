@@ -19,7 +19,7 @@ const blocks = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1])
 const appJs = blocks.sort((a, b) => b.length - a.length)[0];
 eval(appJs + `globalThis.A = { computeTrend, defaultTrendParams, mergeHistory, normalize, PRICE_HIST_KEEP,
   computeExposurePlan, renderExposurePlanCard, onClick, renderAll, trendChanges, renderTrendTab, sampleData, adjustForSplits, applyKnownSplitRatios, get state(){return state}, set state(v){state=v}, emptyState, onField, renderLeverage, exitScenario, computePosition, trendHistoryGap, defaultFee, renderOverview, set levTab(v){ levTab = v; },
-  exposureTodo, captureOwnBase, keepFieldsOldVersionsDrop, ownGroupStart, trendDrawdown, set backtestFullHistory(v){ backtestFullHistory = v; } };`);
+  exposureTodo, captureOwnBase, keepFieldsOldVersionsDrop, ownGroupStart, trendDrawdown, followSignal, set backtestFullHistory(v){ backtestFullHistory = v; } };`);
 
 const bugs = [];
 const must = (cond, msg) => { if (!cond) bugs.push(msg); };
@@ -891,6 +891,43 @@ console.log('訊號卡的回撤(目前、最大):');
   A.backtestFullHistory = {};
   const s = A.sampleData(); A.state = s;
   must(/目前回撤/.test(A.renderTrendTab()) && /年起最大回撤/.test(A.renderTrendTab()), '訊號卡有回撤兩列');
+})();
+console.log('  ok');
+
+console.log('先到先轉回(0050 先轉回就全進,只顯示):');
+(() => {
+  const f = trendAt(prices.length);                  // 正2:第二次出場後接刀第 1 層
+  must(f.status === 'WAIT_RECOVER' && f.exitDate, '測試前提:正2 接刀中、有出場日');
+  const it2 = { id: '00631L', leverage: 2 }, it1 = { id: '0050', leverage: 1 };
+  const lead = (arr) => A.computeTrend({ key: 'l', id: '0050', leverage: 1, trend, priceHistory: mkHist(arr) });
+  // 0050 跟正2 同一條路:一樣接刀中 → 列 0050 的轉回價位
+  const same = A.followSignal(it2, f, lead(prices));
+  must(same && same.state === 'wait' && Math.abs(same.line - lead(prices).reboundLine) < 1e-9, '0050 也在接刀中要給 0050 的轉回價位:' + JSON.stringify(same));
+  // 0050 最後兩天強反彈 → 0050 在正2 出場之後轉回 → 已觸發
+  const up = prices.slice(0, -2).concat([150, 155]);
+  const lu = lead(up);
+  must(lu.status === 'HOLD' && lu.recoverDate > f.exitDate, '測試前提:0050 在正2 出場後轉回');
+  const fired = A.followSignal(it2, f, lu);
+  must(fired && fired.state === 'fired' && fired.date === lu.recoverDate, '0050 先轉回要顯示已觸發:' + JSON.stringify(fired));
+  // 0050 一路續抱(這一輪沒出場、上次轉回在正2 出場之前)→ 沒有轉回可以等
+  const flat = prices.slice(0, 40);
+  const lh = lead(flat.concat(Array(prices.length - 40).fill(130)));
+  must(lh.status === 'HOLD' && lh.recoverDate < f.exitDate, '測試前提:0050 這一輪沒出場');
+  must(A.followSignal(it2, f, lh).state === 'leadHold', '0050 沒出場要說等正2 自己轉回');
+  // 不適用:1 倍標的、正2 續抱中、沒有 0050
+  must(A.followSignal(it1, f, lu) === null, '1 倍標的不顯示');
+  let hn = 15; while (hn < prices.length && trendAt(hn).status !== 'HOLD') hn++;
+  must(hn < prices.length && A.followSignal(it2, trendAt(hn), lu) === null, '正2 續抱中不顯示');
+  must(A.followSignal(it2, f, undefined) === null, '沒有 0050 不顯示');
+  // 畫面:兩檔都在清單裡時訊號卡多一列;沒有 0050 時沒有
+  const s0 = A.sampleData();
+  const mk = (key, id, lev, arr) => ({ ...s0.instruments[0], key, id, name: id, leverage: lev, trend, priceHistory: mkHist(arr), splits: [], splitsAcked: [] });
+  A.backtestFullHistory = {};
+  A.state = { ...s0, instruments: [mk('f1', '00631L', 2, prices), mk('l1', '0050', 1, up)] };
+  const html = A.renderTrendTab();
+  must(html.includes('先到先轉回') && html.includes('已轉回 ✓ 可以全進'), '訊號卡要列先到先轉回');
+  A.state = { ...s0, instruments: [mk('f1', '00631L', 2, prices)] };
+  must(!A.renderTrendTab().includes('先到先轉回(看'), '沒有 0050 不列');
 })();
 console.log('  ok');
 
