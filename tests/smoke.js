@@ -414,7 +414,10 @@ console.log('  一天紀錄 →', (oneHtml.match(/<svg/g)||[]).length, '張圖 |
 if ((oneHtml.match(/<svg/g)||[]).length !== 0) throw new Error('一個時間點卻畫出圖');
 if (!oneHtml.includes('累積兩天就會出現')) throw new Error('沒有告訴使用者在等什麼');
 // 兩天就要畫得出來
-A.state.dailyHistory.push({ d:'2026-09-09', pv:400000, loan:0, eq:400000, pnl:null });
+// 另一天用「今天的前一天」:寫死 2026-09-09 的話,過了幾個月就落在走勢圖的範圍外,圖畫不出來(2026-12 真的壞過)
+const prevDay = new Date(A.todayISO() + 'T00:00:00'); prevDay.setDate(prevDay.getDate() - 1);
+const prevIso = prevDay.getFullYear() + '-' + String(prevDay.getMonth() + 1).padStart(2, '0') + '-' + String(prevDay.getDate()).padStart(2, '0');
+A.state.dailyHistory.unshift({ d: prevIso, pv:400000, loan:0, eq:400000, pnl:null });
 A.renderAll();
 const twoHtml = store.content.innerHTML;
 console.log('  兩天紀錄 →', (twoHtml.match(/<svg/g)||[]).length, '張圖');
