@@ -158,16 +158,17 @@ console.log('理財型:每月繳款日自動還本(預設 1 號,剩餘餘額 × 
   must(rp('d1').length === 1 && rp('d1')[0].id === 'autorepay202610' && rp('d1')[0].date === '2026-10-01' && rp('d1')[0].amount === 5000,
     '第一筆應該記 10/01 還 5,000:' + JSON.stringify(rp('d1')));
   must(rp('d2').length === 0, '繳款日以後才動用的不應該還本');
-  must(rp('d3').length === 1, '本月已經自己記過還款的不應該再記');
+  // 10/03 自己還的是繳款日(10/01)之後的額外還款,不是這期扣款:最低還本照扣(2026-12-24 使用者選的)
+  must(rp('d3').length === 2 && rp('d3').some(r => r.id === 'autorepay202610' && r.amount === 1500), '自己額外還過照樣扣最低還本:' + JSON.stringify(rp('d3')));
   must(!rp('d1')[0].id.includes('-'), '自動還款 id 不能有「-」(rp- 欄位用「-」切)');
   // 第一次只記本月,不回頭補 7~9 月
   must(L.repayPosted.join() === '2026-10', '第一次只處理本月:' + L.repayPosted.join());
   A.maybePostInterest();
   must(rp('d1').length === 1, '同月再開不能重複還');
   // 本月利息照還本後的餘額
-  must(near(A.computeLeverage().usedAmount, 995000 + 500000 + 298000), '借款餘額應該扣掉還本');
+  must(near(A.computeLeverage().usedAmount, 995000 + 500000 + 296500), '借款餘額應該扣掉還本(d3 自己還 2,000 + 最低還本 1,500)');
   const mp = A.leverageMonthPrincipal();
-  must(mp.amount === 6500 && !mp.estimate, '本月還本應該是 5,000 + 1,500(自己還了 2,000,最低只要 30 萬 × 5‰):' + JSON.stringify(mp));
+  must(mp.amount === 6500 && !mp.estimate, '本月還本應該是 5,000 + 1,500(30 萬 × 5‰):' + JSON.stringify(mp));
   // 中間沒開 app:補 11、12 月,金額照當時餘額遞減
   setNow('2026-12-20');
   A.maybePostInterest();
@@ -409,17 +410,17 @@ console.log('本月要繳本金:月中自己還清不能顯示成要繳整筆');
   s.leverage.draws = [{ id: 'd1', label: 'x', amount: 1000000, useDate: '2026-06-15', note: '', repayments: [{ id: 'p1', date: '2026-10-05', amount: 1000000 }] }];
   A.state = A.normalize(s);
   const mp = A.leverageMonthPrincipal();
-  must(mp.amount === 5000, '整筆還清的那個月,要繳的最低還本是 5,000 不是 100 萬:' + JSON.stringify(mp));
-  must(A.monthLoanDues()[0].principal === 5000, '總覽本月要繳本金:' + A.monthLoanDues()[0].principal);
+  must(mp.amount === 0, '繳款日以前整筆還清,扣款日不扣本金:' + JSON.stringify(mp));
+  must(A.monthLoanDues()[0].principal === 0, '總覽本月要繳本金:' + A.monthLoanDues()[0].principal);
   // 2026-11-11 使用者回報:全部還清了,「今天要做什麼」還叫他留 最低還本 + 利息 的錢(35,355,其實只會扣利息 4,224)
   const due = A.monthLoanDues()[0];
-  must(mp.prepaid === 5000 && due.prepaid === 5000, '自己已經還掉的最低還本要標出來:' + JSON.stringify(mp));
+  must(mp.early === 1000000, '自己提前還的要標出來:' + JSON.stringify(mp));
   must(due.lines.some(t => t.includes('只扣利息 ' + A.fmt(due.interest))), '算式要講只扣利息:' + due.lines.join(' / '));
   const bank = A.todoItems().find(x => x.icon === '🏦');
   must(bank && bank.text.endsWith('約 NT$ ' + A.fmt(due.interest)) && due.interest > 0, '提醒只留利息的錢:' + JSON.stringify(bank) + ' 利息 ' + due.interest);
   // 預定之後才還的(日期在今天之後)還沒還,照樣要留
   A.state.leverage.draws[0].repayments[0].date = '2026-10-12';
-  must(A.leverageMonthPrincipal().prepaid === 0, '還沒到日子的還款不算已經還了:' + JSON.stringify(A.leverageMonthPrincipal()));
+  must(A.leverageMonthPrincipal().early === 0, '還沒到日子的還款不算已經還了:' + JSON.stringify(A.leverageMonthPrincipal()));
 }
 
 console.log('本月要繳本金:自動還本關著、補記繳款日那筆不能當成提前還');
@@ -430,10 +431,32 @@ console.log('本月要繳本金:自動還本關著、補記繳款日那筆不能
   s.leverage.draws = [{ id: 'd1', label: 'x', amount: 1000000, useDate: '2026-06-15', note: '', repayments: [{ id: 'p1', date: '2026-10-17', amount: 5000 }] }];
   A.state = A.normalize(s);
   const mp = A.leverageMonthPrincipal();
-  must(mp.amount === 5000 && mp.prepaid === 0, '繳款日當天記的還款要照樣算進扣款:' + JSON.stringify(mp));
-  // 繳款日以前自己還的才算提前還
+  must(mp.amount === 5000 && mp.manual && mp.early === 0, '繳款日當天記的還款就是這期扣款:' + JSON.stringify(mp));
+  // 繳款日以前自己還的是提前還:最低還本照還之後的餘額照扣(99.5 萬 × 5‰)
   A.state.leverage.draws[0].repayments[0].date = '2026-10-10';
-  must(A.leverageMonthPrincipal().prepaid === 5000, '繳款日以前還的算提前還:' + JSON.stringify(A.leverageMonthPrincipal()));
+  const mp2 = A.leverageMonthPrincipal();
+  must(mp2.early === 5000 && mp2.amount === 4975 && mp2.estimate, '繳款日以前還一部分,扣款日照樣扣最低還本:' + JSON.stringify(mp2));
+  must(A.monthLoanDues()[0].lines.some(t => t.includes('照樣要扣')), '算式要講照樣要扣:' + A.monthLoanDues()[0].lines.join(' / '));
+}
+
+console.log('部分提前還款:扣款日照還之後的餘額扣最低還本(自動還本開著)');
+{
+  setNow('2026-10-10');
+  const s = A.emptyState(); s.leverage.payDay = 17;
+  s.leverage.draws = [{ id: 'd1', label: 'x', amount: 1000000, useDate: '2026-06-15', note: '', repayments: [] }];
+  A.state = A.normalize(s); A.maybePostInterest();
+  A.state.leverage.draws[0].repayments.push({ id: 'p1', date: '2026-10-10', amount: 200000 });
+  must(A.leverageMonthPrincipal().amount === 4000, '預估照 80 萬 × 5‰:' + JSON.stringify(A.leverageMonthPrincipal()));
+  setNow('2026-10-19'); A.maybePostInterest();
+  const rs = A.state.leverage.draws[0].repayments;
+  const auto = rs.find(r => r.id === 'autorepay202610');
+  must(auto && auto.amount === 4000 && auto.date === '2026-10-19', '10/17 週六順延 10/19 扣 4,000:' + JSON.stringify(rs));
+  must(A.computeLeverage().usedAmount === 796000, '餘額 100 萬 − 20 萬 − 4,000:' + A.computeLeverage().usedAmount);
+  // 自動還本開著、自己又把這期扣款記了一筆(日期在繳款日~扣款日):不重複記
+  setNow('2026-11-10');
+  rs.push({ id: 'p2', date: '2026-11-17', amount: 3980 });
+  setNow('2026-11-18'); A.maybePostInterest();
+  must(!rs.some(r => r.id === 'autorepay202611'), '自己記了這期扣款就不再自動記:' + JSON.stringify(rs));
 }
 
 console.log('兩台裝置同時補記、舊版分頁寫回來');
