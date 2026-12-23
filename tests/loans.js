@@ -422,6 +422,20 @@ console.log('本月要繳本金:月中自己還清不能顯示成要繳整筆');
   must(A.leverageMonthPrincipal().prepaid === 0, '還沒到日子的還款不算已經還了:' + JSON.stringify(A.leverageMonthPrincipal()));
 }
 
+console.log('本月要繳本金:自動還本關著、補記繳款日那筆不能當成提前還');
+{
+  // 繳款日 10/17 週六、10/19 才扣;10/18 照提示自己記 10/17 的最低還本,那筆就是銀行要扣的,不是提前還
+  setNow('2026-10-18');
+  const s = A.emptyState(); s.leverage.payDay = 17; s.leverage.autoRepay = false;
+  s.leverage.draws = [{ id: 'd1', label: 'x', amount: 1000000, useDate: '2026-06-15', note: '', repayments: [{ id: 'p1', date: '2026-10-17', amount: 5000 }] }];
+  A.state = A.normalize(s);
+  const mp = A.leverageMonthPrincipal();
+  must(mp.amount === 5000 && mp.prepaid === 0, '繳款日當天記的還款要照樣算進扣款:' + JSON.stringify(mp));
+  // 繳款日以前自己還的才算提前還
+  A.state.leverage.draws[0].repayments[0].date = '2026-10-10';
+  must(A.leverageMonthPrincipal().prepaid === 5000, '繳款日以前還的算提前還:' + JSON.stringify(A.leverageMonthPrincipal()));
+}
+
 console.log('兩台裝置同時補記、舊版分頁寫回來');
 {
   setNow('2026-10-05');

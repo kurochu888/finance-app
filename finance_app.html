@@ -862,8 +862,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這台裝置的瀏覽器裡,不會上傳到任何地方,也不需要登入。';
-const BUILD_VERSION = '2026-12-22 · 0beab5a932';
-const BUILD_HASH = '0beab5a932';
+const BUILD_VERSION = '2026-12-23 · 6e55b4c416';
+const BUILD_HASH = '6e55b4c416';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -4437,6 +4437,7 @@ function renderHelp(){
       <p><strong>先到先轉回</strong>(只是參考,不影響訊號、曝險卡、回測):標的清單裡有 0050 的話,正2 接刀中(或觀望)時多列一行。
       這一輪(正2 出場那天之後)0050 先轉回續抱 → 顯示「已轉回 ✓ 可以全進」,不用等正2 自己轉回;正2 先轉回就照原本規則。
       0050 還在接刀中時列出 0050 的轉回價位;0050 這一輪根本沒出場的話,沒有「轉回」可以等,只能等正2 自己轉回。
+      正2 觀望(還沒進場過,沒有出場日)時只看 0050 現在是不是續抱中。
       twbt 回測同一套規則:00631L 1990 年起(含模擬)年化 22.9% → 24.0%、最大回撤不變;2015 年起的真實資料幾乎一樣。</p>
       <p>每檔另外列<strong>回撤</strong>(只是參考,不影響訊號):目前回撤 = 最後收盤 ÷ 期間最高收盤 − 1;最大回撤 = 期間內從高點跌到低點最深的一次。
       期間是 app 存的收盤價(約 4 年);按過「抓完整歷史」(回測卡)的話從上市起算。價格都是分割還原過的。</p>
@@ -4782,9 +4783,13 @@ const FOLLOW_LEAD_ID = '0050';
 function followSignal(it, t, lead){
   if (!it || !t || !lead || (Number(it.leverage) || 1) < 2 || t.status === 'HOLD') return null;
   if (t.barsAvailable < t.barsNeeded || lead.barsAvailable < lead.barsNeeded) return null;
-  const since = t.status === 'WAIT_RECOVER' ? t.exitDate : '';
-  if (lead.recoverDate && lead.recoverDate > since) return { state: 'fired', date: lead.recoverDate };
-  if (lead.status === 'HOLD') return { state: 'leadHold' };
+  // 觀望(還沒進場過)沒有出場日可以當這一輪的起點:看 0050 現在是不是續抱中,不看幾年前的轉回日期
+  if (t.status !== 'WAIT_RECOVER'){
+    if (lead.status === 'HOLD') return { state: 'leadNow' };
+  } else {
+    if (lead.recoverDate && lead.recoverDate > t.exitDate) return { state: 'fired', date: lead.recoverDate };
+    if (lead.status === 'HOLD') return { state: 'leadHold' };
+  }
   return { state: 'wait', line: lead.reboundLine, pct: lead.reboundPct, maFast: lead.maFast, aboveFast: lead.aboveFast, slopeOk: lead.slopeOk };
 }
 function followSignalRows(it, t, trends){
@@ -4795,6 +4800,8 @@ function followSignalRows(it, t, trends){
   const label = `先到先轉回(看 ${FOLLOW_LEAD_ID})`;
   if (f.state === 'fired')
     return `<div class="row sub"><span class="label">${label}</span><span class="val pos">${esc(f.date)} ${FOLLOW_LEAD_ID} 已轉回 ✓ 可以全進</span></div>`;
+  if (f.state === 'leadNow')
+    return `<div class="row sub"><span class="label">${label}</span><span class="val pos">${FOLLOW_LEAD_ID} 現在續抱中 ✓ 可以進</span></div>`;
   if (f.state === 'leadHold')
     return `<div class="row sub"><span class="label">${label}</span><span class="val">${FOLLOW_LEAD_ID} 這一輪沒出場,等這檔自己轉回</span></div>`;
   if (f.line == null) return '';
@@ -6967,7 +6974,8 @@ function leverageMonthPrincipal(){
       const owed = Math.min(min, sum(rs, r => r.amount));
       amount += owed;
       // 自己已經還掉的那部分,扣款日銀行不會再扣(2026-11-11 使用者全部還清,提醒還叫他留 最低還本 + 利息 的錢)
-      prepaid += Math.min(owed, sum(rs.filter(r => r.date <= today), r => r.amount));
+      // 只算繳款日以前的:記在繳款日當天或之後的就是銀行那次扣款(自動還本關著時自己補記的),不是提前還的
+      prepaid += Math.min(owed, sum(rs.filter(r => r.date < due && r.date <= today), r => r.amount));
       manual = true;
       return;
     }

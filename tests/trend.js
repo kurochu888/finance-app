@@ -919,6 +919,12 @@ console.log('先到先轉回(0050 先轉回就全進,只顯示):');
   let hn = 15; while (hn < prices.length && trendAt(hn).status !== 'HOLD') hn++;
   must(hn < prices.length && A.followSignal(it2, trendAt(hn), lu) === null, '正2 續抱中不顯示');
   must(A.followSignal(it2, f, undefined) === null, '沒有 0050 不顯示');
+  // 正2 觀望(沒有出場日):不能拿 0050 幾年前的轉回日期當成這一輪已觸發
+  const watch = { ...f, status: 'WATCH', exitDate: '' };
+  const lw = lead(up.concat([100, 90]));   // 0050 轉回過,之後又跌破出場線
+  must(lw.status !== 'HOLD' && lw.recoverDate, '測試前提:0050 轉回過、現在不是續抱');
+  must(A.followSignal(it2, watch, lw).state === 'wait', '觀望時 0050 不在續抱要等它轉回,不能說已觸發:' + JSON.stringify(A.followSignal(it2, watch, lw)));
+  must(A.followSignal(it2, watch, lu).state === 'leadNow', '觀望時 0050 續抱中要說可以進');
   // 畫面:兩檔都在清單裡時訊號卡多一列;沒有 0050 時沒有
   const s0 = A.sampleData();
   const mk = (key, id, lev, arr) => ({ ...s0.instruments[0], key, id, name: id, leverage: lev, trend, priceHistory: mkHist(arr), splits: [], splitsAcked: [] });
