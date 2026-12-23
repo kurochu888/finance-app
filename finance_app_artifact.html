@@ -71,6 +71,9 @@
   .topbar .eye{flex:0 0 auto; border:none; background:none; cursor:pointer; font-size:15px; padding:0 2px 8px; opacity:.55;}
   .topbar .eye.on{opacity:1;}
   body.privacy .content input[type=number]:not(:focus){filter:blur(5px);}
+  .amt-hint{font-size:12px; color:var(--sub); font-weight:400; white-space:nowrap;}
+  .amt-hint:empty{display:none;}
+  body.privacy .amt-hint{visibility:hidden;}
   .content{
     flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;
     padding:14px; padding-bottom:10px; overscroll-behavior:contain; overflow-x:hidden;
@@ -347,6 +350,15 @@
 <script>
 /* ===================== 小工具 ===================== */
 const uid = () => Math.random().toString(36).slice(2,9);
+/* 大金額輸入框旁的「150 萬」提示:輸入框是純數字,1500000 跟 15000000 要數零才分得出來(2026-12-23)。
+   id = bh-<欄位 key>,打字時 init 的 input 監聽照 key 更新;隱藏金額時用 CSS 藏起來 */
+function bigText(v){
+  v = Math.abs(Number(v) || 0);
+  if (!Number.isFinite(v) || v < 1e4) return '';
+  const [d, u] = v >= 1e8 ? [1e8, '億'] : [1e4, '萬'];
+  return (v / d).toLocaleString('en-US', { maximumSignificantDigits: 4 }) + ' ' + u;
+}
+const bigHint = (key, v) => `<span class="amt-hint" id="bh-${key}">${bigText(v)}</span>`;
 // 非有限值(NaN、Infinity、超出範圍的 1e309)一律當 0。以前只擋 NaN,隨機壓測抓到在淨資產歷史填 1e309
 // 會把 Infinity 存進 state,整條走勢跟淨資產計算都壞掉;程式裡沒有任何欄位需要 Infinity,所以直接在這裡擋。
 // 另外夾在 ±1 兆以內:1e308 這種有限但極大的值,乘上股數/槓桿就溢位成 Infinity,畫面出現「NaN%」
@@ -844,8 +856,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這個 Artifact 的雲端資料庫,只有你的 Claude 帳號看得到。';
-const BUILD_VERSION = '2026-12-23 · 6e55b4c416';
-const BUILD_HASH = '6e55b4c416';
+const BUILD_VERSION = '2026-12-23 · 907f81a4f6';
+const BUILD_HASH = '907f81a4f6';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -3450,7 +3462,7 @@ function renderLoanBox(l){
       <button class="linkish muted" data-act="loan-open" data-id="${l.id}" style="padding:0; flex:0 0 auto; margin-left:8px;">${open ? '收起 ▾' : '房貸設定 ▸'}</button></div>
     ${open ? `
     <div class="grid2" style="margin-top:6px;">
-      <div class="field"><label>原始貸款金額</label><input type="number" inputmode="decimal" data-k="lo-principal-${l.id}" value="${lo.principal || ''}"></div>
+      <div class="field"><label>原始貸款金額 ${bigHint('lo-principal-' + l.id, lo.principal)}</label><input type="number" inputmode="decimal" data-k="lo-principal-${l.id}" value="${lo.principal || ''}"></div>
       <div class="field"><label>撥款日(每月同一天繳)</label><input type="date" data-k="lo-start-${l.id}" value="${esc(lo.start)}"></div>
       <div class="field"><label>年限(年)</label><input type="number" inputmode="decimal" data-k="lo-years-${l.id}" value="${lo.years || ''}"></div>
       <div class="field"><label>目前年利率(%)</label><input type="number" inputmode="decimal" step="0.01" data-k="lo-rate-${l.id}" value="${lo.annualRate || ''}"></div>
@@ -3498,7 +3510,7 @@ function renderAssets(){
           </div>
           <div class="bar-track" style="margin-top:8px;"><div class="bar-fill" id="a-bar-${a.id}" style="width:${pct.toFixed(1)}%;background:${seriesColor(i)}"></div></div>
           ${a.id === state.stocks.assetId ? `<button class="linkish muted" data-act="go" data-v="stocks" style="padding:0; font-size:12px;">跟著股票分頁的總值 ▸</button>` : ''}
-          ${itemRowExtras(a, false, seriesColor(i), `<span class="muted" style="font-size:12px; white-space:nowrap;"><span class="legend-dot" style="background:${seriesColor(i)}"></span>佔 <span id="a-pct-${a.id}">${pct.toFixed(1)}%</span></span>`)}
+          ${itemRowExtras(a, false, seriesColor(i), `<span class="muted" style="font-size:12px; white-space:nowrap;"><span class="legend-dot" style="background:${seriesColor(i)}"></span>佔 <span id="a-pct-${a.id}">${pct.toFixed(1)}%</span></span>${bigHint('aa-' + a.id, a.amount)}`)}
         </div>`;
       }).join('') : `<div class="empty">還沒有資產項目。<br>例如:現金與活存、股票、不動產。</div>`}
       <button class="btn" data-act="add-asset">＋ 新增資產</button>
@@ -3513,7 +3525,7 @@ function renderAssets(){
           ${xDel('del-liab', l.id)}
         </div>
         ${renderLoanBox(l)}
-        ${itemRowExtras(l, true, 'var(--red)', '', l.loan ? '' : `<button class="linkish muted" data-act="loan-on" data-id="${l.id}" style="padding:0;">本利攤還 ▸</button>`)}
+        ${itemRowExtras(l, true, 'var(--red)', bigHint('la-' + l.id, l.amount), l.loan ? '' : `<button class="linkish muted" data-act="loan-on" data-id="${l.id}" style="padding:0;">本利攤還 ▸</button>`)}
         </div>`).join('') : `<div class="empty">還沒有負債項目。<br>例如:房貸、信用貸款。</div>`}
       <button class="btn" data-act="add-liab">＋ 新增負債</button>
     </div>`;
@@ -4131,11 +4143,13 @@ function stockTrendChart(){
     { name: '總值', color: 'var(--s1)', values: days.map(h => h.v) },
     { name: '成本', color: 'var(--s2)', values: days.map(h => h.c) }
   ], { label: '每天的總值與成本', height: 130, hint: '點圖上任一處看那天的數字' }) : '';
-  const dailyNote = daily ? '' : `<div class="empty" style="margin-top:12px;">每天的走勢只畫收盤價定案的總值:每天的數字在隔天早上 ${STOCK_FINAL_HOUR} 點以後打開 app 時定案,`
-    + (days.length ? `目前只有 ${days.length} 天,`  : '')
-    + `至少 2 天才畫得出線。</div>`;
+  // 沒有圖的時候只留一行小字(2026-12-23:以前兩段置中的說明撐出一大張空卡片)
+  const note = t => `<div class="muted" style="font-size:12px; margin-top:6px;">${t}</div>`;
+  if (!today && !daily) return note(`還沒有走勢:開盤中 app 開著(在前景)每分鐘自動記一個點,畫今天的線;每天的總值在隔天早上 ${STOCK_FINAL_HOUR} 點以後打開 app 時用收盤價定案,`
+    + (days.length ? `目前只有 ${days.length} 天,` : '') + `至少 2 天才畫得出線。`);
+  const dailyNote = daily ? '' : note(`每天的走勢:隔天早上 ${STOCK_FINAL_HOUR} 點以後打開 app 時用收盤價定案,` + (days.length ? `目前只有 ${days.length} 天,` : '') + `至少 2 天才畫得出線。`);
   return (today ? `<div class="muted" style="font-size:12px; margin-top:6px;">今天(早上 ${STOCK_DAY_START_HOUR} 點起;開盤中 app 開著每分鐘自動一個點,只存在這台裝置)</div>${today}`
-      : `<div class="empty">開盤中 app 開著(在前景)會每分鐘自動抓一次報價,畫出今天的走勢,不用按。</div>`)
+      : note(`今天的走勢:開盤中 app 開著(在前景)每分鐘自動抓一次報價,不用按。`))
     + (daily ? `<div class="muted" style="font-size:12px; margin-top:12px;">每天(最近 ${days.length} 天,隔天早上 ${STOCK_FINAL_HOUR} 點用收盤價定案)</div>${daily}` : dailyNote);
 }
 const stockNameText = h => esc(h.name) || (h.code ? (stockMarket(h.code) === 'TW' ? '台股' : '美股') : '');
@@ -4344,7 +4358,7 @@ function renderHelp(){
     <div class="sect">曝險</div>
     <div class="card doc">
       <h4>正2 ETF 有兩層槓桿</h4>
-      <p>00631L、00675L 這類正2 ETF 本身就是 2 倍;你再用房貸借錢買,等於兩層。
+      <p>00631L、00685L 這類正2 ETF 本身就是 2 倍;你再用房貸借錢買,等於兩層。
       每檔標的可以在<strong>「設定」分頁的「持股與報價」</strong>設定自己的槓桿倍數
       (正2 填 2、一般股票填 1)。</p>
       <div class="formula">實質市場曝險 = Σ(各標的市值 × 該標的槓桿倍數)
@@ -5541,7 +5555,7 @@ function renderDrawRecords(){
       ` : ''}
       <div class="grid2">
         <div class="field"><label>動用日期${t.useDate ? '' : '(填了才算已動用)'}</label><input type="date" data-k="draw-date-${t.id}" value="${esc(t.useDate)}"></div>
-        <div class="field"><label>動用金額</label><input type="number" inputmode="decimal" data-k="draw-amt-${t.id}" value="${t.amount || ''}"></div>
+        <div class="field"><label>動用金額 ${bigHint('draw-amt-' + t.id, t.amount)}</label><input type="number" inputmode="decimal" data-k="draw-amt-${t.id}" value="${t.amount || ''}"></div>
       </div>
       <div class="field"><label>用途</label>
         <div class="seg">${[['invest', '買股票'], ['other', '其他用途']].map(([v, txt]) =>
@@ -6612,8 +6626,10 @@ function renderLeverage(){
             ${xDel('del-instrument', it.key)}
           </div>
           ${h.dup ? `<div class="muted neg">代號和上面某一列重複了,這一列不計入市值。</div>` : ''}
-          ${it.id ? `<button class="btn quiet" data-act="inst-off" data-id="${it.key}" style="margin-bottom:8px;">${it.off ? '恢復使用(重新抓報價、看訊號)' : '停用(不抓報價、不看訊號,買賣紀錄留著)'}</button>
-          ${it.off && !off ? `<div class="muted neg" style="margin-bottom:8px;">設成停用了,但還有持股,照常抓報價、算訊號;賣光之後才會停。</div>` : ''}` : ''}
+          ${!it.id ? '' : it.off ? `<button class="btn quiet" data-act="inst-off" data-id="${it.key}" style="margin-bottom:8px;">恢復使用(重新抓報價、看訊號)</button>`
+            // 很少用、按了會停掉報價跟訊號:平常縮成一行小字,不要一檔佔一整行大按鈕(2026-12-23)
+            : `<div style="text-align:right; margin:-4px 0 6px;"><button class="linkish muted" data-act="inst-off" data-id="${it.key}" style="padding:0; font-size:12px; color:var(--sub); font-weight:400;">停用這檔(不抓報價、不看訊號,買賣紀錄留著)▸</button></div>`}
+          ${it.id && it.off && !off ? `<div class="muted neg" style="margin-bottom:8px;">設成停用了,但還有持股,照常抓報價、算訊號;賣光之後才會停。</div>` : ''}
           <div class="grid2">
             <div class="field"><label>股數${hasTrades() ? '(自動)' : ''}</label>
               <input type="number" inputmode="decimal" data-k="in-shares-${it.key}" value="${h.shares || ''}" ${hasTrades() ? 'readonly' : ''}></div>
@@ -6669,7 +6685,7 @@ function renderLeverage(){
     </div>
 
     ${cardOpen('st-exptarget', `曝險目標設定`, { def:'closed' })}
-      <details class="tip" style="margin-bottom:10px;"><summary>這個設定是做什麼用的</summary><div class="body">正2(00631L/00675L)加碼到第幾層,該把曝險拉到多少% ——「訊號」分頁會照這個算出該投入/該減碼多少錢。</div></details>
+      <details class="tip" style="margin-bottom:10px;"><summary>這個設定是做什麼用的</summary><div class="body">正2(00631L/00685L)加碼到第幾層,該把曝險拉到多少% ——「訊號」分頁會照這個算出該投入/該減碼多少錢。</div></details>
       <div class="field"><label>接刀各層怎麼算</label>
         <div>${[['exposure', '曝險比例(%)'], ['own', '只用自有資金(不動用房貸)']].map(([v, t]) =>
           `<button class="seg-btn ${L.exposureTargets.mode === v ? 'on' : ''}" data-act="expo-mode" data-v="${v}">${t}</button>`).join('')}</div></div>
@@ -6701,7 +6717,7 @@ function renderLeverage(){
       <div class="muted" style="font-size:12px; margin:-2px 0 6px;">下次房貸買進會先用這筆;不算進自己的錢</div>` : ''; })()}
       <div class="bar-track"><div class="bar-fill" id="out-usedBar" style="width:${usedPct.toFixed(1)}%"></div></div>
       <div class="grid2" style="margin-top:8px;">
-        <div class="field"><label>房貸額度上限</label><input type="number" inputmode="decimal" data-k="lev-creditLimit" value="${L.creditLimit || ''}"></div>
+        <div class="field"><label>房貸額度上限 ${bigHint('lev-creditLimit', L.creditLimit)}</label><input type="number" inputmode="decimal" data-k="lev-creditLimit" value="${L.creditLimit || ''}"></div>
         <div class="field"><label>目前年利率(%)</label><input type="number" inputmode="decimal" step="0.01" data-k="lev-annualRate" value="${L.annualRate || ''}"></div>
       </div>
       ${(L.rateHistory || []).length ? `
@@ -7760,7 +7776,7 @@ function sampleData(){
   const m = thisMonth();
   s.assets = [
     { id:uid(), name:'現金與活存', amount:1500000 },
-    { id:uid(), name:'00631L / 00675L 持股', amount:2800000 },
+    { id:uid(), name:'00631L / 00685L 持股', amount:2800000 },
     { id:uid(), name:'不動產', amount:9000000 },
     { id:uid(), name:'基金 / 儲蓄險', amount:724730 }
   ];
@@ -7799,8 +7815,8 @@ function sampleData(){
   s.instruments = [
     { key:uid(), id:'00631L', name:'元大台灣50正2',   leverage:2, price:36.64,  shares:0, auto:true, off:false,
       trend:defaultTrendParams(2), priceHistory:genSamplePriceHistory(36.64, 260), splits:[], splitsAcked:[] },
-    { key:uid(), id:'00675L', name:'富邦臺灣加權正2', leverage:2, price:322.05, shares:0, auto:true, off:false,
-      trend:defaultTrendParams(2), priceHistory:genSamplePriceHistory(322.05, 260), splits:[], splitsAcked:[] },
+    { key:uid(), id:'00685L', name:'群益臺灣加權正2', leverage:2, price:13.42, shares:0, auto:true, off:false,
+      trend:defaultTrendParams(2), priceHistory:genSamplePriceHistory(13.42, 260), splits:[], splitsAcked:[] },
     { key:uid(), id:'0050',   name:'元大台灣50',      leverage:1, price:52.30,  shares:0, auto:true, off:false,
       trend:defaultTrendParams(1), priceHistory:genSamplePriceHistory(52.30, 220), splits:[], splitsAcked:[] }
   ];
@@ -7811,7 +7827,7 @@ function sampleData(){
   const back = n => shiftMonth(m, -n) + '-05';
   s.trades = [
     { id:uid(), date:back(5), symbol:'00631L', action:'buy', shares:10000, price:31.2,  amount:0, fee:445, source:'cash', note:'定期投入' },
-    { id:uid(), date:back(3), symbol:'00675L', action:'buy', shares:600,   price:268.5, amount:0, fee:230, source:'cash', note:'年終獎金加碼' },
+    { id:uid(), date:back(3), symbol:'00685L', action:'buy', shares:14400, price:11.19, amount:0, fee:230, source:'cash', note:'年終獎金加碼' },
     { id:uid(), date:back(1), symbol:'00631L', action:'buy', shares:10000, price:34.8,  amount:0, fee:496, source:'loan', note:'房貸動用' }
   ];
   return s;
@@ -8506,6 +8522,8 @@ function init(){
   content.addEventListener('input', e => {
     const k = e.target.dataset && e.target.dataset.k;
     if (k) onField(k, e.target);
+    const bh = k && document.getElementById('bh-' + k);
+    if (bh) bh.textContent = bigText(num(e.target.value));
   });
   content.addEventListener('change', e => {
     if (e.target.id === 'importFile' && e.target.files && e.target.files[0]){

@@ -388,7 +388,7 @@ id 沿用舊值以確保重複呼叫不會飄動。
    用 `twseJson`/`mergeHistory` 抓 14 個月、`computeTrend` 算「到最後一天」跟「到前一天」,不一樣就開 GitHub issue(@ 擁有者,GitHub 寄通知)。
    不存狀態(跟 computeTrend 無狀態重算同一個想法);issue 標題帶日期,同標題開過不再開。**只用預設標的與預設訊號參數**
    (使用者資料不在 repo 裡),app 裡改過參數就會不一致。本機試跑 `node scripts/signal-check.js --dry [--fake]`。
-   改 `computeTrend`/`trendAlertText` 的介面時要一起看這支。續抱中「再跌幾 % 就出場」、接刀中「再跌幾 % 就加碼」(同一層才比)掉進 5%(`WARN_PCT`)以內的那天另外預警一次
+   改 `computeTrend`/`trendAlertText` 的介面時要一起看這支。另外抓 0050(只當領先指標、不發它自己的訊號),正2 接刀中、0050 那天轉回續抱就發「先到先轉回:可以全進」(`evaluateFollow()`,用 app 的 `followSignal()`,2026-12-23)。續抱中「再跌幾 % 就出場」、接刀中「再跌幾 % 就加碼」(同一層才比)掉進 5%(`WARN_PCT`)以內的那天另外預警一次
    (前一天還在範圍外才發)。訊號卡接刀中顯示的加碼線/強反彈線/站穩條件是 `computeTrend()` 回傳的 `addLine`/`reboundLine`/`aboveFast`/`slopeOk`(用今天的均線估明天)。判斷在 `evaluate()`,`tests/signalcheck.js` 不連網餵假歷史測。
 
 15. **預設參數調整(2026-10-30,使用者決定)**——在 twbt repo 做了參數穩健性掃描(`scripts/robustness.py`:熱力圖、
@@ -450,6 +450,9 @@ id 沿用舊值以確保重複呼叫不會飄動。
   12 月起也問明年),存 localStorage `financeTwseHolidays_v1`,不進 state、不同步。清單裡「市場無交易,僅辦理結算交割」(春節前)要分開:
   不交易但照常交割,`settleDate()` 照算、`signalStaleness()` 不算。不知道某年的休市日(沒抓到、還沒公布、Artifact 版)時兩者都退回舊規則
   (只跳週末 / 超過 4 天才警告)。知道時「收盤價停在…」是最後一筆之後、今天以前少了任何一個交易日就警告。颱風假不在清單裡。測試 `tests/holidays.js`。
+- **大金額提示 `bigHint(key, 值)`**(2026-12-23):資產、負債、房貸額度、一般型房貸原始金額、動用金額的輸入框是純數字,旁邊用小字顯示「150 萬」(`bigText()`,4 位有效數字、≥1 億用億)。
+  id `bh-<欄位 key>`,init 的 input 監聽打字時照 key 更新;隱藏金額時 CSS 藏起來。不把輸入框本身改成帶逗號(`num()`、type=number 那套都要動)。新增大金額欄位照這樣加。
+- **上下兩排分頁列是刻意的**(使用者 2026-09-07 自己 commit 的「分頁列固定在畫面上下」),不要為了省空間拿掉其中一排。
 - **隱藏金額**:`fmt()` 在 `privacy` 開著時回傳 ••••(所有金額都經過它),**會存進 state 的文字要用 `fmtRaw()`**,不然隱藏時記下來的就是 ••••。
   開關存 localStorage `financePrivacy`(每台裝置各自),輸入框用 CSS 模糊。
 - **年度總結**(`yearSummary()`/`renderYearCard()`,總覽頁):淨資產跟整體損益用每月快照(去年 12 月 → 今年最後一筆,今年用目前數字),

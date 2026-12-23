@@ -3,6 +3,7 @@
 
    - 規則不另外寫一份:直接載入 docs/index.html 裡的 app 程式,用同一個 computeTrend、mergeHistory(分割還原)、
      twseJson(證交所節流);跟測試同一套手法(eval 最長的 <script>)。
+   - 先到先轉回:另外抓 0050(只當領先指標),正2 接刀中、0050 今天轉回續抱就通知可以全進(evaluateFollow)。
    - 用預設的標的(00631L/00675L,加上 KNOWN_INSTRUMENTS 裡 2 倍的 00685L)跟預設的訊號參數:使用者的資料在 Firebase/手機裡,這裡拿不到,也不該放進 public repo。
      在 app 裡改過訊號參數的話,這裡的結果會跟 app 不一樣。
    - 不存狀態:拿「到最後一個交易日」跟「到前一個交易日」各算一次,不一樣就是那天改變了。
@@ -34,7 +35,7 @@ global.localStorage = { _d:{ financeQuoteFetchedAt: String(Date.now()) }, get le
 const src = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
 const appJs = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0];
 eval(appJs + `;globalThis.A = { emptyState, KNOWN_INSTRUMENTS, defaultTrendParams, uid, computeTrend, trendHistoryGap, mergeHistory, closedRows, twseJson, monthParam,
-  trendAlertText, TwseBlocked, TWSE_STOCK, BACKFILL_MONTHS, PRICE_HIST_KEEP };`);
+  trendAlertText, TwseBlocked, TWSE_STOCK, BACKFILL_MONTHS, PRICE_HIST_KEEP, followSignal, FOLLOW_LEAD_ID };`);
 
 const plain = t => String(t).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const STATUS = { HOLD: '續抱(HOLD)', WAIT_RECOVER: '接刀中(WAIT_RECOVER)', WATCH: '觀望(WATCH)' };
@@ -48,19 +49,18 @@ async function main(){
     trend: A.defaultTrendParams(2), priceHistory: [], splits: [], splitsAcked: [] }));
   const alerts = [], problems = [];
   for (const it of instruments){
-    // 跟 app 的 backfillHistory 一樣:逐月往回抓,依序排隊、每次隔 2 秒(twseJson 管)
-    let hist = [], splits = [];
-    for (let offset = 0; offset > -A.BACKFILL_MONTHS; offset--){
-      try{
-        const j = await A.twseJson(A.TWSE_STOCK + encodeURIComponent(it.id) + '&date=' + A.monthParam(offset));
-        if (j.stat === 'OK' && Array.isArray(j.data) && j.data.length) hist = A.mergeHistory(hist, A.closedRows(j.data), A.PRICE_HIST_KEEP, splits, it.id);
-      }catch(e){
-        if (e instanceof A.TwseBlocked) throw e;
-        console.log(`  ${it.id} ${A.monthParam(offset)} 抓不到:${e.message}`);
-      }
-    }
-    it.priceHistory = hist; it.splits = splits;
+    await fetchHistory(it);
     const r = evaluate(it, FAKE);
+    if (r.problem) problems.push(r.problem);
+    alerts.push(...r.alerts);
+  }
+  // 先到先轉回(2026-12-23):0050 只拿來當領先指標,不發它自己的訊號
+  const known = A.KNOWN_INSTRUMENTS.find(k => k.id === A.FOLLOW_LEAD_ID);
+  if (known){
+    const lead = { key: A.uid(), id: known.id, name: known.name, leverage: known.leverage, price: 0, shares: 0, auto: true,
+      trend: A.defaultTrendParams(known.leverage), priceHistory: [], splits: [], splitsAcked: [] };
+    await fetchHistory(lead);
+    const r = evaluateFollow(instruments, lead);
     if (r.problem) problems.push(r.problem);
     alerts.push(...r.alerts);
   }
@@ -71,6 +71,53 @@ async function main(){
     problems.forEach(p => console.error('✗ ' + p));
     process.exitCode = 1;
   }
+}
+
+/* 跟 app 的 backfillHistory 一樣:逐月往回抓,依序排隊、每次隔 2 秒(twseJson 管) */
+async function fetchHistory(it){
+  let hist = [], splits = [];
+  for (let offset = 0; offset > -A.BACKFILL_MONTHS; offset--){
+    try{
+      const j = await A.twseJson(A.TWSE_STOCK + encodeURIComponent(it.id) + '&date=' + A.monthParam(offset));
+      if (j.stat === 'OK' && Array.isArray(j.data) && j.data.length) hist = A.mergeHistory(hist, A.closedRows(j.data), A.PRICE_HIST_KEEP, splits, it.id);
+    }catch(e){
+      if (e instanceof A.TwseBlocked) throw e;
+      console.log(`  ${it.id} ${A.monthParam(offset)} 抓不到:${e.message}`);
+    }
+  }
+  it.priceHistory = hist; it.splits = splits;
+}
+
+/* 先到先轉回:正2 接刀中、0050 今天轉回續抱(昨天算還沒有)→ 通知「可以全進」。規則就是 app 訊號卡那列的 followSignal(),
+   只是 app 要打開才看得到。0050 用預設參數;使用者在 app 改過 0050 參數的話以 app 為準 */
+function evaluateFollow(list, lead){
+  const alerts = [];
+  const lt = A.computeTrend(lead);
+  if (lt.barsAvailable < lt.barsNeeded || A.trendHistoryGap(lead))
+    return { alerts, problem: `${lead.id}:歷史不夠或中間缺一段(${lt.barsAvailable}/${lt.barsNeeded} 天),先到先轉回沒辦法判斷` };
+  const lp = A.computeTrend({ ...lead, priceHistory: lead.priceHistory.slice(0, -1) });
+  for (const it of list){
+    if ((Number(it.leverage) || 1) < 2 || A.trendHistoryGap(it)) continue;
+    const t = A.computeTrend(it);
+    if (t.lastDate !== lt.lastDate) continue;   // 兩檔最後一天不一樣(有一檔還沒更新),不比
+    const p = A.computeTrend({ ...it, priceHistory: it.priceHistory.slice(0, -1) });
+    const f = A.followSignal(it, t, lt), fp = A.followSignal(it, p, lp);
+    if (!f || f.state !== 'fired' || (fp && fp.state === 'fired')) continue;
+    alerts.push({
+      title: `🔔 ${lt.lastDate} ${lead.id} 先轉回續抱:${it.id} 可以全進`,
+      body: [
+        `**${lead.id} ${lt.lastDate}** 轉回續抱(收盤 ${lt.lastClose}),**${it.id}** 還在接刀中(已加碼 ${t.pyramidCount} 層,${t.exitDate} 出場)。`,
+        '',
+        `照「先到先轉回」:${lead.id} 或 ${it.id} 誰先轉回續抱,就把留著的錢全部進場,不用等 ${it.id} 自己轉回。`
+          + `這只是參考,${it.id} 自己的訊號跟曝險卡的金額不變。`,
+        '',
+        `app:${APP_URL}`,
+        '',
+        '<sub>GitHub Actions 每天收盤後用預設參數自動算的(scripts/signal-check.js);在 app 裡改過訊號參數的話以 app 為準。</sub>',
+      ].join('\n'),
+    });
+  }
+  return { alerts };
 }
 
 /* 一檔標的(priceHistory 已經填好)今天要發哪些通知。拆出來是為了測試能直接餵價格歷史(tests/signalcheck.js) */
@@ -168,4 +215,4 @@ async function notify(a){
 }
 
 if (require.main === module) main().catch(e => { console.error('✗ ' + (e && e.message || e)); process.exitCode = 1; });
-else module.exports = { evaluate, notify, A, WARN_PCT };
+else module.exports = { evaluate, evaluateFollow, notify, A, WARN_PCT };

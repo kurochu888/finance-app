@@ -1,6 +1,6 @@
 /* 收盤後自動檢查(scripts/signal-check.js)的判斷,不連網:餵一段假的價格歷史,一天一天往後推,
    看通知發的時機——快到出場線先預警一次、跌破出場線發 🔔、同一段不重複預警。 */
-const { evaluate, notify, A, WARN_PCT } = require('../scripts/signal-check.js');
+const { evaluate, evaluateFollow, notify, A, WARN_PCT } = require('../scripts/signal-check.js');
 
 const bugs = [];
 const must = (cond, msg) => { if (!cond) bugs.push(msg); };
@@ -88,6 +88,40 @@ async function testNotify(){
     try{ await notify({ title: '🔔 2026-10-10 00631L 轉回續抱', body: 'x' }); }catch(e){ threw = true; }
     must(threw && posted.length === 1, '查已開的 issue 失敗時要報錯、不能開(不然可能重複開)');
   }finally{ global.fetch = realFetch; console.log = realLog; }
+}
+
+// 先到先轉回:正2 接刀中、0050 後段強反彈先轉回續抱 → 那天通知一次「可以全進」,之後不重複
+{
+  const it2 = A.emptyState().instruments.find(x => x.id === '00631L');
+  const lead = { key: 'l', id: '0050', name: '元大台灣50', leverage: 1, price: 0, shares: 0, auto: true,
+    trend: A.defaultTrendParams(1), priceHistory: [], splits: [], splitsAcked: [] };
+  const lc = closes.map((c, i) => i < 380 ? c : Math.round(closes[379] * Math.pow(1.08, Math.min(i - 379, 6)) * 100) / 100);
+  const got = [];
+  const log2 = console.log; console.log = () => {};
+  for (let n = 250; n <= 420; n++){
+    it2.priceHistory = days.slice(0, n).map((d, i) => ({ d, c: closes[i] }));
+    lead.priceHistory = days.slice(0, n).map((d, i) => ({ d, c: lc[i] }));
+    const r = evaluateFollow([it2], lead);
+    if (r.problem) bugs.push('先到先轉回不該有問題:' + r.problem);
+    r.alerts.forEach(a => got.push({ n, title: a.title }));
+  }
+  console.log = log2;
+  got.forEach(x => console.log('  ' + x.title));
+  const lt = A.computeTrend({ ...lead, priceHistory: days.map((d, i) => ({ d, c: lc[i] })) });
+  const t2 = A.computeTrend({ ...it2, priceHistory: days.map((d, i) => ({ d, c: closes[i] })) });
+  must(lt.status === 'HOLD' && t2.status === 'WAIT_RECOVER' && lt.recoverDate > t2.exitDate, '測試前提:0050 在正2 出場後轉回、正2 還在接刀');
+  must(got.length === 1 && /0050 先轉回續抱:00631L 可以全進/.test(got[0].title) && got[0].title.includes(lt.recoverDate),
+    '0050 轉回那天要通知一次:' + JSON.stringify(got));
+  // 0050 跟正2 一起跌、沒轉回:不通知
+  const quiet = [];
+  console.log = () => {};
+  for (let n = 330; n <= 420; n += 5){
+    it2.priceHistory = days.slice(0, n).map((d, i) => ({ d, c: closes[i] }));
+    lead.priceHistory = days.slice(0, n).map((d, i) => ({ d, c: closes[i] }));
+    quiet.push(...evaluateFollow([it2], lead).alerts);
+  }
+  console.log = log2;
+  must(!quiet.length, '0050 沒轉回不能通知:' + JSON.stringify(quiet.map(a => a.title)));
 }
 
 testNotify().catch(e => bugs.push('notify 測試丟例外:' + e.message)).then(() => {

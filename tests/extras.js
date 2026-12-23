@@ -20,7 +20,7 @@ const fs = require('fs');
 const src = fs.readFileSync(__dirname + '/../docs/index.html', 'utf8');
 const appJs = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0];
 
-eval(appJs + `;globalThis.A = { get state(){return state}, set state(v){state=v}, emptyState, normalize, sampleData, onClick,
+eval(appJs + `;globalThis.A = { get state(){return state}, set state(v){state=v}, emptyState, normalize, sampleData, onClick, bigText, renderAssets,
   settleDate, renderTrades, get tradeDraft(){return tradeDraft}, set tradeDraft(v){tradeDraft=v}, get tradeNote(){return tradeNote},
   computeLeverage, loanMismatch, togglePrivacy, fmt, renderOverview, renderLedger, get privacy(){return privacy},
   set viewMonth(v){viewMonth=v}, unusedLoanCash, keepFieldsOldVersionsDrop, computePosition, plannedDrawAmount, nextLevInterest, renderLeverage, set levTab(v){levTab=v}, yearSummary, renderYearCard, set summaryYear(v){summaryYear=v}, computeRisk, pendingLoanFunding, captureOwnBase, maybeSnapshot, maybeDailySnapshot, stateCSV, onField, bankRecon, todoItems, healthCheck, diagLoad, maybePostInterest, set currentTab(v){currentTab=v} };`);
@@ -440,6 +440,15 @@ console.log('過去的每日紀錄照收盤價重算(2026-10-13:還原備份後 
   A.maybeDailySnapshot();
   const n = A.diagLoad().length;
   must(A.maybeDailySnapshot() === false && A.diagLoad().length === n, '已經重算過就不該再改');
+}
+
+console.log('大金額輸入框旁的「萬/億」提示');
+{
+  const cases = [[0, ''], [9999, ''], [10000, '1 萬'], [724730, '72.47 萬'], [1500000, '150 萬'], [12345678, '1,235 萬'], [250000000, '2.5 億'], [-3000000, '300 萬'], [Infinity, '']];
+  cases.forEach(([v, want]) => must(A.bigText(v) === want, `bigText(${v}) 要是「${want}」,拿到「${A.bigText(v)}」`));
+  A.state = A.normalize(A.sampleData());
+  const html = A.renderAssets(), a = A.state.assets[0];
+  must(html.includes(`id="bh-aa-${a.id}"`) && html.includes(A.bigText(a.amount)), '資產頁每一項金額旁邊要有萬的提示');
 }
 
 if (bugs.length){

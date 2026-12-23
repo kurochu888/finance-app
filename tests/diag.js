@@ -141,13 +141,13 @@ const logText = () => A.diagLoad().map(x => x.m).join('\n');
     A.togglePrivacy();
     // 接刀中:健康檢查列下一層跟轉回的價位(用 sampleData 的價格歷史)
     A.state = A.normalize(A.sampleData());
-    // 00675L 換成先漲再跌 30% 的歷史:出場後接刀中
+    // 00685L 換成先漲再跌 30% 的歷史:出場後接刀中
     const ph = [], start = new Date(Date.now() - 420 * 86400000);
     for (let i = 0, d = start; ph.length < 300; d = new Date(d.getTime() + 86400000)){
       if ([0, 6].includes(d.getDay())) continue;
       ph.push({ d: d.toISOString().slice(0, 10), c: +(i < 260 ? 100 + i * 0.2 : 152 - (i - 259) * 1.5).toFixed(2) }); i++;
     }
-    const w = A.state.instruments.find(x => x.id === '00675L');
+    const w = A.state.instruments.find(x => x.id === '00685L');
     w.priceHistory = ph; w.price = ph[ph.length - 1].c;
     const lines = A.healthCheck().map(x => x.t).filter(t => /收盤/.test(t));
     const wait = lines.filter(t => /WAIT_RECOVER|WATCH/.test(t));
