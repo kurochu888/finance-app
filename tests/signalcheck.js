@@ -1,6 +1,6 @@
 /* 收盤後自動檢查(scripts/signal-check.js)的判斷,不連網:餵一段假的價格歷史,一天一天往後推,
    看通知發的時機——快到出場線先預警一次、跌破出場線發 🔔、同一段不重複預警。 */
-const { evaluate, evaluateFollow, notify, A, WARN_PCT } = require('../scripts/signal-check.js');
+const { evaluate, evaluateFollow, instrumentList, notify, A, WARN_PCT } = require('../scripts/signal-check.js');
 
 const bugs = [];
 const must = (cond, msg) => { if (!cond) bugs.push(msg); };
@@ -88,6 +88,12 @@ async function testNotify(){
     try{ await notify({ title: '🔔 2026-10-10 00631L 轉回續抱', body: 'x' }); }catch(e){ threw = true; }
     must(threw && posted.length === 1, '查已開的 issue 失敗時要報錯、不能開(不然可能重複開)');
   }finally{ global.fetch = realFetch; console.log = realLog; }
+}
+
+// 檢查的標的:00631L、00685L,不檢查使用者不用的 00675L(通知會跟另外兩檔重複)
+{
+  const ids = instrumentList().map(x => x.id).sort().join(',');
+  must(ids === '00631L,00685L', '要檢查 00631L、00685L,不檢查 00675L:' + ids);
 }
 
 // 先到先轉回:正2 接刀中、0050 後段強反彈先轉回續抱 → 那天通知一次「可以全進」,之後不重複

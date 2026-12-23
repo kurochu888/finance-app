@@ -4,7 +4,7 @@
    - 規則不另外寫一份:直接載入 docs/index.html 裡的 app 程式,用同一個 computeTrend、mergeHistory(分割還原)、
      twseJson(證交所節流);跟測試同一套手法(eval 最長的 <script>)。
    - 先到先轉回:另外抓 0050(只當領先指標),正2 接刀中、0050 今天轉回續抱就通知可以全進(evaluateFollow)。
-   - 用預設的標的(00631L/00675L,加上 KNOWN_INSTRUMENTS 裡 2 倍的 00685L)跟預設的訊號參數:使用者的資料在 Firebase/手機裡,這裡拿不到,也不該放進 public repo。
+   - 用預設的標的(00631L,加上 KNOWN_INSTRUMENTS 裡 2 倍的 00685L;00675L 使用者不用了、不檢查)跟預設的訊號參數:使用者的資料在 Firebase/手機裡,這裡拿不到,也不該放進 public repo。
      在 app 裡改過訊號參數的話,這裡的結果會跟 app 不一樣。
    - 不存狀態:拿「到最後一個交易日」跟「到前一個交易日」各算一次,不一樣就是那天改變了。
      issue 標題帶那天的日期,同一個標題開過就不再開(連假、一天跑兩次都不會重複通知)。
@@ -41,12 +41,19 @@ const plain = t => String(t).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').repl
 const STATUS = { HOLD: '續抱(HOLD)', WAIT_RECOVER: '接刀中(WAIT_RECOVER)', WATCH: '觀望(WATCH)' };
 const describe = t => t.status === 'WAIT_RECOVER' ? `${STATUS[t.status]},已加碼 ${t.pyramidCount} 層` : STATUS[t.status] || t.status;
 
-async function main(){
-  const instruments = A.emptyState().instruments.filter(it => it.auto && it.id);
-  // 預設兩檔以外,認得的 2 倍標的(00685L)也檢查,用正2 預設參數
-  A.KNOWN_INSTRUMENTS.filter(k => k.leverage === 2 && !instruments.some(it => it.id === k.id)).forEach(k => instruments.push({
+/* 要檢查的標的。使用者 2026-11 改用 00631L/00685L、停用 00675L:00675L 的通知跟另外兩檔重複,又是沒持有的,不檢查(2026-12-23) */
+const SKIP = ['00675L'];
+function instrumentList(){
+  const instruments = A.emptyState().instruments.filter(it => it.auto && it.id && !SKIP.includes(it.id));
+  // 預設的以外,認得的 2 倍標的(00685L)也檢查,用正2 預設參數
+  A.KNOWN_INSTRUMENTS.filter(k => k.leverage === 2 && !SKIP.includes(k.id) && !instruments.some(it => it.id === k.id)).forEach(k => instruments.push({
     key: A.uid(), id: k.id, name: k.name, leverage: 2, price: 0, shares: 0, auto: true,
     trend: A.defaultTrendParams(2), priceHistory: [], splits: [], splitsAcked: [] }));
+  return instruments;
+}
+
+async function main(){
+  const instruments = instrumentList();
   const alerts = [], problems = [];
   for (const it of instruments){
     await fetchHistory(it);
@@ -215,4 +222,4 @@ async function notify(a){
 }
 
 if (require.main === module) main().catch(e => { console.error('✗ ' + (e && e.message || e)); process.exitCode = 1; });
-else module.exports = { evaluate, evaluateFollow, notify, A, WARN_PCT };
+else module.exports = { evaluate, evaluateFollow, instrumentList, notify, A, WARN_PCT };

@@ -48,6 +48,10 @@
     border:1px solid var(--line);
   }
   @media (max-height: 560px){ body{padding:0;} .phone{border-radius:0; border:none;} }
+  /* 資產/負債名稱太長、欄位塞不下時(fitNameRows 量的)名稱自己一行,金額換到下一行 */
+  .erow.wrap-name{flex-wrap:wrap;}
+  .erow.wrap-name .f-name{flex:1 1 100%;}
+  .erow.wrap-name .f-amt{flex:1 1 0; min-width:0; max-width:none;}
   @media (max-width: 359px){
     .erow{flex-wrap:wrap;}
     .erow .f-name, .erow .f-title{flex:1 1 100%;}
@@ -3067,7 +3071,21 @@ function renderAll(){
   else if (currentTab === 'ledger') c.innerHTML = renderLedger();
   else if (currentTab === 'help') c.innerHTML = renderHelp();
   else c.innerHTML = renderLeverage();
+  fitNameRows(c);
   updateStorageStatus();
+}
+/* 資產/負債的名稱欄塞不下(「00631L / 00685L 持股」只看得到「00631L / 00685」,2026-12-23)時,那一列名稱換到自己一行。
+   只有太長的那幾列變高,短的照舊一行;打字時(init 的 input 監聽)跟視窗大小改變時重量 */
+const FIT_NAME_SEL = 'input.f-name[data-k^="an-"], input.f-name[data-k^="ln-"]';
+function fitNameRow(el){
+  const row = el.parentElement;
+  if (!row || !row.classList) return;
+  row.classList.remove('wrap-name');
+  if (el.scrollWidth > el.clientWidth + 1) row.classList.add('wrap-name');
+}
+function fitNameRows(root){
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  root.querySelectorAll(FIT_NAME_SEL).forEach(fitNameRow);
 }
 function switchTab(tab){
   currentTab = tab;
@@ -8524,7 +8542,9 @@ function init(){
     if (k) onField(k, e.target);
     const bh = k && document.getElementById('bh-' + k);
     if (bh) bh.textContent = bigText(num(e.target.value));
+    if (k && e.target.matches && e.target.matches(FIT_NAME_SEL)) fitNameRow(e.target);
   });
+  if (typeof window.addEventListener === 'function') window.addEventListener('resize', () => fitNameRows(content));
   content.addEventListener('change', e => {
     if (e.target.id === 'importFile' && e.target.files && e.target.files[0]){
       importJSON(e.target.files[0]);
