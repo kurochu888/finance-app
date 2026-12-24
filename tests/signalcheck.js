@@ -1,6 +1,6 @@
 /* 收盤後自動檢查(scripts/signal-check.js)的判斷,不連網:餵一段假的價格歷史,一天一天往後推,
    看通知發的時機——快到出場線先預警一次、跌破出場線發 🔔、同一段不重複預警。 */
-const { evaluate, evaluateFollow, instrumentList, notify, A, WARN_PCT } = require('../scripts/signal-check.js');
+const { evaluate, evaluateFollow, instrumentList, leadInstrument, readParams, notify, A, WARN_PCT } = require('../scripts/signal-check.js');
 
 const bugs = [];
 const must = (cond, msg) => { if (!cond) bugs.push(msg); };
@@ -94,6 +94,24 @@ async function testNotify(){
 {
   const ids = instrumentList().map(x => x.id).sort().join(',');
   must(ids === '00631L,00685L', '要檢查 00631L、00685L,不檢查 00675L:' + ids);
+  must(instrumentList(null).map(x => x.id).sort().join() === '00631L,00685L', '沒有參數檔時也是這兩檔');
+}
+
+// 參數檔(docs/signal-params.json):照檔案的標的跟參數,沒寫的用預設、亂寫的被 normalize 換成預設
+{
+  const p = { check: [{ id: '00631L', trend: { maFast: 150, exitBuffer: -1 } }, { id: '' }, { id: '00675L' }], lead: { id: '0050', trend: { maFast: 90 } } };
+  const list = instrumentList(p);
+  must(list.map(x => x.id).join() === '00631L,00675L', '照檔案的標的(沒代號的跳過):' + list.map(x => x.id).join());
+  must(list[0].trend.maFast === 150 && list[0].trend.exitBuffer === 0.9 && list[0].trend.maSlow === 240 && list[0].leverage === 2, '照檔案的參數、沒寫的用預設、亂寫的換預設:' + JSON.stringify(list[0].trend));
+  must(list[1].name === '富邦臺灣加權正2' && list[1].leverage === 2, '認得的代號帶名稱、倍數');
+  const lead = leadInstrument(p);
+  must(lead.id === '0050' && lead.leverage === 1 && lead.trend.maFast === 90 && lead.trend.exitBuffer === 0.925, '領先指標照檔案、1 倍預設:' + JSON.stringify(lead.trend));
+  must(leadInstrument(null).id === '0050', '沒有參數檔時領先指標是 0050');
+  const real = readParams();
+  must(real && real.check.length === 2, 'repo 裡的參數檔讀得到');
+  const quiet = console.log; console.log = () => {};
+  must(readParams(__dirname + '/no-such-file.json') === null, '讀不到參數檔回 null(退回預設)');
+  console.log = quiet;
 }
 
 // 先到先轉回:正2 接刀中、0050 後段強反彈先轉回續抱 → 那天通知一次「可以全進」,之後不重複

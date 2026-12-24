@@ -4,8 +4,9 @@
    - 規則不另外寫一份:直接載入 docs/index.html 裡的 app 程式,用同一個 computeTrend、mergeHistory(分割還原)、
      twseJson(證交所節流);跟測試同一套手法(eval 最長的 <script>)。
    - 先到先轉回:另外抓 0050(只當領先指標),正2 接刀中、0050 今天轉回續抱就通知可以全進(evaluateFollow)。
-   - 用預設的標的(00631L,加上 KNOWN_INSTRUMENTS 裡 2 倍的 00685L;00675L 使用者不用了、不檢查)跟預設的訊號參數:使用者的資料在 Firebase/手機裡,這裡拿不到,也不該放進 public repo。
-     在 app 裡改過訊號參數的話,這裡的結果會跟 app 不一樣。
+   - 標的跟訊號參數讀 docs/signal-params.json(2026-12-24):使用者的資料在 Firebase/手機裡,這裡拿不到,金額也不該放進 public repo,
+     但參數不是秘密。app 設定頁會拿自己的參數跟這份比,不一樣時提示、可以複製新的內容(改這份再 commit)。
+     檔案不見或壞掉時退回舊做法:預設標的(00675L 不檢查)+ 預設參數。
    - 不存狀態:拿「到最後一個交易日」跟「到前一個交易日」各算一次,不一樣就是那天改變了。
      issue 標題帶那天的日期,同一個標題開過就不再開(連假、一天跑兩次都不會重複通知)。
    - 抓不到資料、歷史有缺口:結束碼非 0,GitHub 會寄排程失敗的通知,不會默默沒動靜。
@@ -35,15 +36,31 @@ global.localStorage = { _d:{ financeQuoteFetchedAt: String(Date.now()) }, get le
 const src = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
 const appJs = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0];
 eval(appJs + `;globalThis.A = { emptyState, KNOWN_INSTRUMENTS, defaultTrendParams, uid, computeTrend, trendHistoryGap, mergeHistory, closedRows, twseJson, monthParam,
-  trendAlertText, TwseBlocked, TWSE_STOCK, BACKFILL_MONTHS, PRICE_HIST_KEEP, followSignal, FOLLOW_LEAD_ID };`);
+  trendAlertText, normalize, TwseBlocked, TWSE_STOCK, BACKFILL_MONTHS, PRICE_HIST_KEEP, followSignal, FOLLOW_LEAD_ID };`);
 
 const plain = t => String(t).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const STATUS = { HOLD: '續抱(HOLD)', WAIT_RECOVER: '接刀中(WAIT_RECOVER)', WATCH: '觀望(WATCH)' };
 const describe = t => t.status === 'WAIT_RECOVER' ? `${STATUS[t.status]},已加碼 ${t.pyramidCount} 層` : STATUS[t.status] || t.status;
 
-/* 要檢查的標的。使用者 2026-11 改用 00631L/00685L、停用 00675L:00675L 的通知跟另外兩檔重複,又是沒持有的,不檢查(2026-12-23) */
+const PARAMS_FILE = path.join(__dirname, '..', 'docs', 'signal-params.json');
+function readParams(file = PARAMS_FILE){
+  try{ return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch(e){ console.log(`  讀不到 ${path.basename(file)}(${e.message}),用預設的標的跟參數`); return null; }
+}
+/* 參數檔的一筆 → 標的。沒寫的參數用 app 的預設值(照倍數),再過 app 的 normalize() 防呆(打錯的值換成預設) */
+function fromParams(x){
+  if (!x || typeof x.id !== 'string' || !x.id) return null;
+  const known = A.KNOWN_INSTRUMENTS.find(k => k.id === x.id);
+  const leverage = Number(x.leverage) > 0 ? Number(x.leverage) : known ? known.leverage : 2;
+  const s = A.emptyState();
+  s.instruments = [{ key: A.uid(), id: x.id, name: x.name || (known && known.name) || x.id, leverage, price: 0, shares: 0, auto: true,
+    trend: Object.assign(A.defaultTrendParams(leverage), x.trend || {}), priceHistory: [], splits: [], splitsAcked: [] }];
+  return A.normalize(s).instruments[0];
+}
+/* 要檢查的標的。沒有參數檔時:使用者 2026-11 改用 00631L/00685L、停用 00675L,00675L 不檢查(2026-12-23) */
 const SKIP = ['00675L'];
-function instrumentList(){
+function instrumentList(params = readParams()){
+  if (params && Array.isArray(params.check)) return params.check.map(fromParams).filter(Boolean);
   const instruments = A.emptyState().instruments.filter(it => it.auto && it.id && !SKIP.includes(it.id));
   // 預設的以外,認得的 2 倍標的(00685L)也檢查,用正2 預設參數
   A.KNOWN_INSTRUMENTS.filter(k => k.leverage === 2 && !SKIP.includes(k.id) && !instruments.some(it => it.id === k.id)).forEach(k => instruments.push({
@@ -53,7 +70,8 @@ function instrumentList(){
 }
 
 async function main(){
-  const instruments = instrumentList();
+  const params = readParams();
+  const instruments = instrumentList(params);
   const alerts = [], problems = [];
   for (const it of instruments){
     await fetchHistory(it);
@@ -62,10 +80,8 @@ async function main(){
     alerts.push(...r.alerts);
   }
   // 先到先轉回(2026-12-23):0050 只拿來當領先指標,不發它自己的訊號
-  const known = A.KNOWN_INSTRUMENTS.find(k => k.id === A.FOLLOW_LEAD_ID);
-  if (known){
-    const lead = { key: A.uid(), id: known.id, name: known.name, leverage: known.leverage, price: 0, shares: 0, auto: true,
-      trend: A.defaultTrendParams(known.leverage), priceHistory: [], splits: [], splitsAcked: [] };
+  const lead = leadInstrument(params);
+  if (lead){
     await fetchHistory(lead);
     const r = evaluateFollow(instruments, lead);
     if (r.problem) problems.push(r.problem);
@@ -80,6 +96,12 @@ async function main(){
   }
 }
 
+/* 先到先轉回的領先指標(0050):參數檔的 lead,沒有就用預設 */
+function leadInstrument(params){
+  if (params && params.lead) return fromParams(params.lead);
+  const known = A.KNOWN_INSTRUMENTS.find(k => k.id === A.FOLLOW_LEAD_ID);
+  return known ? fromParams({ id: known.id }) : null;
+}
 /* 跟 app 的 backfillHistory 一樣:逐月往回抓,依序排隊、每次隔 2 秒(twseJson 管) */
 async function fetchHistory(it){
   let hist = [], splits = [];
@@ -222,4 +244,4 @@ async function notify(a){
 }
 
 if (require.main === module) main().catch(e => { console.error('✗ ' + (e && e.message || e)); process.exitCode = 1; });
-else module.exports = { evaluate, evaluateFollow, instrumentList, notify, A, WARN_PCT };
+else module.exports = { evaluate, evaluateFollow, instrumentList, leadInstrument, readParams, notify, A, WARN_PCT };

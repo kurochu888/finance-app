@@ -427,13 +427,13 @@ check('標的改代號:舊代號「看過的狀態」要清掉;代號格式不�
   return '';
 });
 
-check('新增標的打認得的代號(00685L):自動帶入名稱、2 倍、正2 參數;填過的列不動', () => {
+check('新增標的打認得的代號(00675L,預設清單沒有的):自動帶入名稱、2 倍、正2 參數;填過的列不動', () => {
   A.state = A.emptyState();
   A.onClick({ dataset:{ act:'add-instrument' } });
   const it = A.state.instruments[A.state.instruments.length - 1];
-  for (const v of ['0', '006', '00685', '00685L']) A.onField('in-id-' + it.key, { value: v });
+  for (const v of ['0', '006', '00675', '00675L']) A.onField('in-id-' + it.key, { value: v });
   const d2 = A.defaultTrendParams(2);
-  if (it.name !== '群益臺灣加權正2' || it.leverage !== 2) return '沒帶入名稱/倍數:' + it.name + ' ' + it.leverage;
+  if (it.name !== '富邦臺灣加權正2' || it.leverage !== 2) return '沒帶入名稱/倍數:' + it.name + ' ' + it.leverage;
   if (it.trend.maFast !== d2.maFast || it.trend.exitBuffer !== d2.exitBuffer || it.trend.pyramidLevels !== d2.pyramidLevels) return '參數不是正2 預設:' + JSON.stringify(it.trend);
   A.onClick({ dataset:{ act:'add-instrument' } });
   const b = A.state.instruments[A.state.instruments.length - 1];

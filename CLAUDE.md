@@ -1,6 +1,6 @@
 # 這個專案是什麼
 
-個人用的手機理財 app:記帳、資產負債、淨資產走勢,加上「用房屋理財型房貸額度買 00631L/00675L
+個人用的手機理財 app:記帳、資產負債、淨資產走勢,加上「用房屋理財型房貸額度買 00631L/00685L
 兩檔台灣加權正2 ETF」這套槓桿策略的完整試算與訊號工具。單一使用者(屋主本人),沒有登入系統、
 沒有多人共用,Firebase 只是拿來做「同一個人跨裝置同步」用的。
 
@@ -42,7 +42,7 @@ python3 build.py && bash tests/run.sh
   (因為 `eval` 內的變數不會自然外洩到外層)。要在測試裡摸到新的內部函式/變數,record 要加進
   對應測試檔的這個 bridge 裡。
 - `longrun.js` 會把 `Date` 換成假的、模擬 15 年每天開 app,跑起來要約 8 分鐘(2026-10-12 在開發機上量的;這份文件以前寫 30~60 秒),是最慢的一個。
-  其他測試加起來約 4 分鐘,整個 `tests/run.sh` 約 12 分鐘。
+  其他測試加起來約 4 分鐘;2026-12-24 起 `run.sh` 一開始就把 longrun 丟到背景、最後收結果,整個約 8 分鐘。
 - 每個測試發現問題都要回傳非 0(`process.exitCode = 1`),`run.sh` 開了 `pipefail`——2026-09 以前有一半的測試
   只印「發現 N 個問題」、結束碼還是 0,再接 `| tail` 截短,`run.sh` 整體照樣回報成功。新增測試照這個規矩。
 - `audit.js` **不在** `tests/run.sh` 裡跑(故意的)——它是版面密度盤點,不是通過/失敗測試,
@@ -59,7 +59,7 @@ python3 build.py && bash tests/run.sh
 完整定義在 `emptyState()`/`normalize()`(app.template.html 開頭附近,舊資料遷移與防呆都在 `normalize()` 裡)。
 跟槓桿策略最相關的兩塊:
 
-**`state.instruments[]`** ——持有的標的(00631L、00675L,也可以自己加 0050 之類的 1 倍標的)。
+**`state.instruments[]`** ——持有的標的(預設 00631L、00685L;2026-12-24 以前預設是 00631L、00675L,舊存檔照舊。也可以自己加 0050 之類的 1 倍標的)。
 每檔有 `leverage`(曝險倍數換算用)跟 `trend`(均線訊號參數)跟 `priceHistory[]`(每日收盤,
 均線訊號的原始資料,從證交所回補或匯入)。
 
@@ -124,7 +124,7 @@ id 沿用舊值以確保重複呼叫不會飄動。
   **繳款日以前自己提前還的,扣款日照樣扣最低還本**(照還之後的餘額 × ‰,整筆還清就是 0;2026-12-24 使用者選的,還沒跟銀行對過,
   比較保守:萬一銀行其實是「最低還本扣掉已還的、只補差額」,app 多記一點本金,扣款後對帳看得出來)。以前是「本月有手動還款就不自動記、
   提醒當成不用再還本」。只有日期在繳款日~實際扣款日(`isBankDeductRecord()`)的手動還款算「自己記的這期扣款」,不另外自動記;
-  `leverageMonthPrincipal().early` 是本月繳款日以前提前還的合計,只拿來顯示。兩邊規則要一起改(`tests/loans.js`「部分提前還款」)。
+  `leverageMonthPrincipal().early` 是本月繳款日以前提前還的合計,只拿來顯示;扣款日過了、之後還沒對帳時「今天要做什麼」列 🧾 請使用者看銀行實際扣多少。兩邊規則要一起改(`tests/loans.js`「部分提前還款」)。
 - 自動記帳的金額過 `num()`(±1 兆),不然極端值存檔再讀回來會不一樣(fuzz 抓到)。
 
 **`state.netWorthHistory[]`(每月快照)**——每月一筆 `{m, v, pv, pnl, loan, items, auto}`。`items` 是 2026-09 起
@@ -388,7 +388,9 @@ id 沿用舊值以確保重複呼叫不會飄動。
    用 `twseJson`/`mergeHistory` 抓 14 個月、`computeTrend` 算「到最後一天」跟「到前一天」,不一樣就開 GitHub issue(@ 擁有者,GitHub 寄通知)。
    不存狀態(跟 computeTrend 無狀態重算同一個想法);issue 標題帶日期,同標題開過不再開。**只用預設標的與預設訊號參數**
    (使用者資料不在 repo 裡),app 裡改過參數就會不一致。本機試跑 `node scripts/signal-check.js --dry [--fake]`。
-   改 `computeTrend`/`trendAlertText` 的介面時要一起看這支。不檢查 00675L(使用者 2026-11 改用 00631L/00685L,`SKIP`、`instrumentList()`)。另外抓 0050(只當領先指標、不發它自己的訊號),正2 接刀中、0050 那天轉回續抱就發「先到先轉回:可以全進」(`evaluateFollow()`,用 app 的 `followSignal()`,2026-12-23)。續抱中「再跌幾 % 就出場」、接刀中「再跌幾 % 就加碼」(同一層才比)掉進 5%(`WARN_PCT`)以內的那天另外預警一次
+   改 `computeTrend`/`trendAlertText` 的介面時要一起看這支。**標的跟參數讀 `docs/signal-params.json`**(2026-12-24 使用者要的,`check` 要發訊號的、`lead` 先到先轉回的 0050,
+   沒寫的參數用預設、過 `normalize()`;檔案壞掉退回預設標的、00675L 不檢查 `SKIP`)。PWA 版 app 也抓這份(同一個網站,`fetchSignalParams()`,只放記憶體),
+   設定頁某檔參數不一樣、或正2 沒被檢查時提示(`signalParamDiff()`),「複製參數檔」(`signalParamsText()`)產生新內容,使用者貼過來就改這份再 commit。另外抓 0050(只當領先指標、不發它自己的訊號),正2 接刀中、0050 那天轉回續抱就發「先到先轉回:可以全進」(`evaluateFollow()`,用 app 的 `followSignal()`,2026-12-23)。續抱中「再跌幾 % 就出場」、接刀中「再跌幾 % 就加碼」(同一層才比)掉進 5%(`WARN_PCT`)以內的那天另外預警一次
    (前一天還在範圍外才發)。訊號卡接刀中顯示的加碼線/強反彈線/站穩條件是 `computeTrend()` 回傳的 `addLine`/`reboundLine`/`aboveFast`/`slopeOk`(用今天的均線估明天)。判斷在 `evaluate()`,`tests/signalcheck.js` 不連網餵假歷史測。
 
 15. **預設參數調整(2026-10-30,使用者決定)**——在 twbt repo 做了參數穩健性掃描(`scripts/robustness.py`:熱力圖、

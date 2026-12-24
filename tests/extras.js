@@ -23,7 +23,7 @@ const appJs = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).
 eval(appJs + `;globalThis.A = { get state(){return state}, set state(v){state=v}, emptyState, normalize, sampleData, onClick, bigText, renderAssets,
   settleDate, renderTrades, get tradeDraft(){return tradeDraft}, set tradeDraft(v){tradeDraft=v}, get tradeNote(){return tradeNote},
   computeLeverage, loanMismatch, togglePrivacy, fmt, renderOverview, renderLedger, get privacy(){return privacy},
-  set viewMonth(v){viewMonth=v}, unusedLoanCash, keepFieldsOldVersionsDrop, computePosition, plannedDrawAmount, nextLevInterest, renderLeverage, set levTab(v){levTab=v}, yearSummary, renderYearCard, set summaryYear(v){summaryYear=v}, computeRisk, pendingLoanFunding, captureOwnBase, maybeSnapshot, maybeDailySnapshot, stateCSV, onField, bankRecon, todoItems, healthCheck, diagLoad, maybePostInterest, set currentTab(v){currentTab=v} };`);
+  set viewMonth(v){viewMonth=v}, unusedLoanCash, keepFieldsOldVersionsDrop, computePosition, plannedDrawAmount, nextLevInterest, renderLeverage, set levTab(v){levTab=v}, yearSummary, renderYearCard, set summaryYear(v){summaryYear=v}, computeRisk, pendingLoanFunding, captureOwnBase, maybeSnapshot, maybeDailySnapshot, stateCSV, onField, bankRecon, todoItems, healthCheck, diagLoad, maybePostInterest, set currentTab(v){currentTab=v}, set signalParams(v){signalParams=v}, signalParamDiff, signalParamsText, defaultTrendParams };`);
 
 const bugs = [];
 const must = (cond, msg) => { if (!cond) bugs.push(msg); };
@@ -449,6 +449,51 @@ console.log('大金額輸入框旁的「萬/億」提示');
   A.state = A.normalize(A.sampleData());
   const html = A.renderAssets(), a = A.state.assets[0];
   must(html.includes(`id="bh-aa-${a.id}"`) && html.includes(A.bigText(a.amount)), '資產頁每一項金額旁邊要有萬的提示');
+}
+
+
+console.log('收盤後通知的參數檔(docs/signal-params.json)跟 app 比對');
+{
+  const file = JSON.parse(require('fs').readFileSync(__dirname + '/../docs/signal-params.json', 'utf8'));
+  A.state = A.normalize(A.emptyState());
+  A.signalParams = null;
+  must(A.signalParamDiff(A.state.instruments[0]) === null, '沒抓到參數檔不提示');
+  A.signalParams = file;
+  must(A.state.instruments.every(it => A.signalParamDiff(it) === null), '預設標的、預設參數要跟 repo 裡的參數檔一樣:' + JSON.stringify(A.state.instruments.map(A.signalParamDiff)));
+  const it = A.state.instruments[0];
+  it.trend.maFast = 150;
+  const df = A.signalParamDiff(it);
+  must(df && df.diffs.length === 1 && df.diffs[0].includes('快線 150(通知用 120)'), '改過快線要列出來:' + JSON.stringify(df));
+  A.levTab = 'setup';
+  it.shares = 1000;   // 沒持股的標的在設定頁是收著的
+  const html = A.renderLeverage();
+  must(html.includes('copy-signal-params') && html.includes('快線 150'), '設定頁要有提示跟複製按鈕');
+  // 複製出來的內容:啟用中的正2 + 0050,參數照 app 現在的
+  const out = JSON.parse(A.signalParamsText());
+  must(out.check.map(x => x.id).join() === it.id + ',' + A.state.instruments[1].id && out.check[0].trend.maFast === 150 && out.lead.id === '0050',
+    '複製的參數檔內容:' + JSON.stringify(out));
+  // 通知沒檢查的正2 也要提示;停用的不提示
+  A.state.instruments.push(A.normalize({ instruments: [{ key: 'x', id: '00675L', leverage: 2 }] }).instruments[0]);
+  must(A.signalParamDiff(A.state.instruments[2]).missing, '通知沒檢查的正2 要提示');
+  A.state.instruments[2].off = true;
+  must(A.signalParamDiff(A.state.instruments[2]) === null, '停用的不提示');
+  A.signalParams = null;
+}
+
+console.log('部分提前還款:扣款日過後提醒去對帳');
+{
+  simNow = new RealDate('2026-10-20T09:00:00').getTime();
+  const s = A.emptyState(); s.leverage.payDay = 17;
+  s.leverage.draws = [{ id: 'd1', label: 'x', amount: 1000000, useDate: '2026-06-15', note: '', repayments: [{ id: 'p1', date: '2026-10-10', amount: 200000 }] }];
+  A.state = A.normalize(s); A.maybePostInterest();
+  const t = A.todoItems().find(x => x.text.includes('提前還過'));
+  must(t && t.icon === '🧾' && t.text.includes('10/19') && t.tab === 'bankchk', '扣款日過了要提醒看銀行實際扣多少:' + JSON.stringify(A.todoItems()));
+  A.state.leverage.bankCheck = { date: '2026-10-20', balance: 796000, interest: 0, appInterest: 0 };
+  must(!A.todoItems().some(x => x.text.includes('提前還過')), '對過帳就不列');
+  simNow = new RealDate('2026-10-16T09:00:00').getTime();
+  A.state.leverage.bankCheck = null;
+  must(!A.todoItems().some(x => x.text.includes('提前還過')), '還沒扣款不列');
+  simNow = new RealDate('2026-10-08T09:00:00').getTime();
 }
 
 if (bugs.length){

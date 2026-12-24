@@ -146,7 +146,7 @@ A.levTab = 'overview';
 console.log('部位損益');
 A.state = A.emptyState();
 inst('00631L').price = 40;      // 現價
-inst('00675L').price = 300;
+inst('00685L').price = 300;
 A.state.leverage.annualRate = 2.6;
 A.state.trades = [
   { id:'a', date:'2026-01-05', symbol:'00631L', action:'buy',  shares:10000, price:30, fee:428, source:'cash', note:'' },

@@ -5,6 +5,12 @@ set -o pipefail   # 下面有些測試接 | tail 截短輸出,不加這個的話
 cd "$(dirname "$0")"
 fail=0
 
+# longrun.js 一個就要約 8 分鐘,一開始就在背景跑,最後再收結果;其他測試同時跑,整個 run.sh 從約 12 分鐘縮成約 longrun 那麼久
+longrun_out=$(mktemp)
+( node longrun.js > "$longrun_out" 2>&1; echo "LONGRUN_EXIT=$?" >> "$longrun_out" ) &
+longrun_pid=$!
+trap 'kill $longrun_pid 2>/dev/null; rm -f "$longrun_out"' EXIT
+
 echo "=== 功能測試(三個版本) ==="
 for f in ../finance_app.html ../finance_app_artifact.html ../docs/index.html; do
   printf '%-28s ' "${f#../}"
@@ -110,7 +116,9 @@ echo
 echo "=== id 與樣板完整性 ==="
 node ids.js | tail -2 || fail=1
 echo
-echo "=== 15 年長期使用 ==="
-node longrun.js | tail -10 || fail=1
+echo "=== 15 年長期使用(一開始就在背景跑) ==="
+wait $longrun_pid
+grep -v '^LONGRUN_EXIT=' "$longrun_out" | tail -10
+grep -q '^LONGRUN_EXIT=0$' "$longrun_out" || fail=1
 
 exit $fail

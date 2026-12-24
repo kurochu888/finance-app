@@ -1,0 +1,8 @@
+{
+  "note": "收盤後自動檢查訊號(scripts/signal-check.js)用的標的跟參數。app 設定頁會拿自己的參數跟這份比,不一樣時提示;要改就改這份再 commit。check = 要發訊號的標的,lead = 先到先轉回看的領先指標(只看、不發它自己的訊號)。沒寫的參數用 app 的預設值。",
+  "check": [
+    { "id": "00631L", "trend": { "maFast": 120, "maSlow": 240, "exitBuffer": 0.9, "recoverSlopeThreshold": 1.001, "recoverStrongRebound": 1.02, "pyramidGap": 0.15, "pyramidLevels": 2 } },
+    { "id": "00685L", "trend": { "maFast": 120, "maSlow": 240, "exitBuffer": 0.9, "recoverSlopeThreshold": 1.001, "recoverStrongRebound": 1.02, "pyramidGap": 0.15, "pyramidLevels": 2 } }
+  ],
+  "lead": { "id": "0050", "trend": { "maFast": 100, "maSlow": 200, "exitBuffer": 0.925, "recoverSlopeThreshold": 1.001, "recoverStrongRebound": 1.02, "pyramidGap": 0.15, "pyramidLevels": 1 } }
+}

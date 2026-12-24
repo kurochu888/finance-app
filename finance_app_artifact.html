@@ -500,7 +500,7 @@ const DEFAULT_CATEGORIES = ['餐飲','房貸 / 房租','交通','娛樂','其他
    避免被槓桿本身的波動洗出場;1倍(0050類)用稍快一點的組合。
    這兩組是使用者自己長期在用、驗證過樣本外表現的參數,不是隨便挑的。
    2026-10-30 照 twbt 參數穩健性掃描調過:轉回斜率 1.002→1.001、強反彈 1.03→1.02(兩檔都改),1倍出場緩衝 0.95→0.925(見 CLAUDE.md)。
-   只影響新增標的、「恢復預設」跟 signal-check;已存的標的參數不會自動換。 */
+   只影響新增標的跟「恢復預設」;signal-check 用 docs/signal-params.json。已存的標的參數不會自動換。 */
 /* 加碼層數上限:設定頁會照層數列出每一層的曝險目標,打錯成 99999999 會列一百兆格、整個設定頁當掉(隨機壓測抓到) */
 const MAX_PYRAMID_LEVELS = 10;
 function defaultTrendParams(leverage){
@@ -514,14 +514,14 @@ const PRICE_HIST_KEEP = 1000;   // 約 4 年份,遠超過 240 日均線需要的
 /* key 是內部識別碼,id 是股票代號 —— 代號可能空白或重複,不能拿來當 key */
 const DEFAULT_INSTRUMENTS = [
   { id:'00631L', name:'元大台灣50正2',   leverage:2, price:0, shares:0, auto:true, off:false, trend:defaultTrendParams(2), priceHistory:[], splits:[], splitsAcked:[] },
-  { id:'00675L', name:'富邦臺灣加權正2', leverage:2, price:0, shares:0, auto:true, off:false, trend:defaultTrendParams(2), priceHistory:[], splits:[], splitsAcked:[] }
+  { id:'00685L', name:'群益臺灣加權正2', leverage:2, price:0, shares:0, auto:true, off:false, trend:defaultTrendParams(2), priceHistory:[], splits:[], splitsAcked:[] }
 ];
-/* 認得的代號:新增一列、代號打這幾個時自動帶入名稱、倍數跟那個倍數的預設訊號參數(2026-11-04 使用者要加 00685L,參數跟正2 一樣)。
-   不放進 DEFAULT_INSTRUMENTS:已存的資料不會自動多一檔(使用者自己決定要不要加),新資料預設還是兩檔。
-   signal-check 照這張表把 2 倍的都檢查(使用者資料拿不到,多檢查一檔沒持有的也無妨)。 */
+/* 預設標的 2026-12-24 起是 00631L/00685L(使用者 2026-11 改用 00685L、停用 00675L);以前是 00631L/00675L。
+   只影響新資料(第一次用、清空全部);已存的資料照存檔,不會自動換。 */
+/* 認得的代號:新增一列、代號打這幾個時自動帶入名稱、倍數跟那個倍數的預設訊號參數。 */
 const KNOWN_INSTRUMENTS = [
   ...DEFAULT_INSTRUMENTS.map(x => ({ id: x.id, name: x.name, leverage: x.leverage })),
-  { id:'00685L', name:'群益臺灣加權正2', leverage:2 },
+  { id:'00675L', name:'富邦臺灣加權正2', leverage:2 },
   { id:'0050',   name:'元大台灣50',     leverage:1 }
 ];
 // trend/priceHistory 是巢狀物件,Object.assign 只會淺拷貝參照 —— 每個新 instrument
@@ -829,7 +829,12 @@ function normalize(raw){
   base.draws.forEach(d => dedupe(d.repayments));   // 還款 id 只在同一筆動用裡要唯一(自動還本的 id 照月份,每筆動用都一樣)
   // 舊版把兩檔的股數與股價放在 leverage 底下,搬進標的清單
   [['00631L', 'shares631L', 'price631L'], ['00675L', 'shares675L', 'price675L']].forEach(([id, sk, pk]) => {
-    const it = s.instruments.find(x => x.id === id);
+    let it = s.instruments.find(x => x.id === id);
+    // 預設標的換成 00685L 之後(2026-12-24),很舊的存檔裡 00675L 的股數要有地方放
+    if (!it && !Array.isArray(raw.instruments) && (num(L[sk]) > 0 || num(L[pk]) > 0)){
+      const k = KNOWN_INSTRUMENTS.find(x => x.id === id);
+      if (k){ it = { key: uid(), id, name: k.name, leverage: k.leverage, price: 0, shares: 0, auto: true, off: false, trend: defaultTrendParams(k.leverage), priceHistory: [], splits: [], splitsAcked: [] }; s.instruments.push(it); }
+    }
     if (!it) return;
     // 跟標的本身的股數/股價一樣不收負數:以前照搬,讀第一次是負的、再讀一次才被夾成 0(壞資料壓測抓到 normalize 不冪等)
     if (!it.shares && num(L[sk]) > 0) it.shares = num(L[sk]);
@@ -860,8 +865,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這個 Artifact 的雲端資料庫,只有你的 Claude 帳號看得到。';
-const BUILD_VERSION = '2026-12-24 · 3e41078d1f';
-const BUILD_HASH = '3e41078d1f';
+const BUILD_VERSION = '2026-12-24 · 922b7b0a62';
+const BUILD_HASH = '922b7b0a62';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -1898,7 +1903,51 @@ function monthParam(offset){
 const UPDATE_CHECK_ENABLED = QUOTES_ENABLED && typeof location !== 'undefined' && location.protocol === 'https:';
 const UPDATE_CHECK_GAP_MS = 60000;   // 只是抓一個幾十 byte 的檔,10 分鐘太久:部署前剛檢查過的話,切回來要等很久才看到提示
 let lastUpdateCheck = 0;
+/* 收盤後自動通知(scripts/signal-check.js)用的標的跟參數放在 docs/signal-params.json(2026-12-24 使用者要的):
+   以前那支只用預設參數,app 裡改過參數(或沒按「恢復預設」)通知就跟 app 對不上,而且看不出來。
+   PWA 版跟它同一個網站,抓來比對,不一樣時設定頁那檔提示,按「複製參數檔」把 app 現在的參數貼給 Claude 改那份檔案。
+   只放記憶體、不進 state;單檔版、Artifact 版不比(UPDATE_CHECK_ENABLED)。 */
+const SIGNAL_PARAMS_GAP_MS = 30 * 60000;
+const SIGNAL_PARAM_FIELDS = [['maFast', '快線'], ['maSlow', '慢線'], ['exitBuffer', '出場緩衝'], ['pyramidGap', '加碼間距'],
+  ['pyramidLevels', '層數'], ['recoverSlopeThreshold', '回歸斜率'], ['recoverStrongRebound', '強力反彈']];
+let signalParams = null, signalParamsAt = 0, signalParamsMsg = '';
+async function fetchSignalParams(force = false){
+  if (!UPDATE_CHECK_ENABLED || (!force && Date.now() - signalParamsAt < SIGNAL_PARAMS_GAP_MS)) return;
+  signalParamsAt = Date.now();
+  try{
+    const res = await fetch('signal-params.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return;
+    const j = await res.json();
+    if (j && Array.isArray(j.check)){ const was = JSON.stringify(signalParams); signalParams = j; if (JSON.stringify(j) !== was) renderAll(); }
+  }catch(e){ /* 離線,下次再抓 */ }
+}
+/* 這檔跟通知用的參數比:null = 一樣(或沒抓到參數檔、停用、沒代號);{missing} = 通知沒檢查這檔(只提正2);{diffs} = 不一樣的欄位 */
+function signalParamDiff(it){
+  if (!signalParams || !it || !it.id || !instOn(it)) return null;
+  const x = signalParams.check.find(c => c && c.id === it.id) || (signalParams.lead && signalParams.lead.id === it.id ? signalParams.lead : null);
+  if (!x) return num(it.leverage) >= 2 ? { missing: true } : null;
+  const want = Object.assign(defaultTrendParams(it.leverage), x.trend || {});
+  const diffs = SIGNAL_PARAM_FIELDS.filter(([f]) => Number(it.trend[f]) !== Number(want[f])).map(([f, n]) => `${n} ${it.trend[f]}(通知用 ${want[f]})`);
+  return diffs.length ? { diffs } : null;
+}
+/* 照 app 現在的標的跟參數產生 signal-params.json 的內容:check = 啟用中的正2,lead = 0050(沒有這檔就沿用原本的) */
+function signalParamsText(){
+  const pick = it => ({ id: it.id, trend: Object.fromEntries(SIGNAL_PARAM_FIELDS.map(([f]) => [f, it.trend[f]])) });
+  const ins = state.instruments.filter(it => it.id && instOn(it));
+  const lead = ins.find(it => it.id === FOLLOW_LEAD_ID);
+  const out = { note: signalParams && signalParams.note || '收盤後自動檢查訊號用的標的跟參數。',
+    check: ins.filter(it => num(it.leverage) >= 2).map(pick),
+    lead: lead ? pick(lead) : (signalParams && signalParams.lead) || { id: FOLLOW_LEAD_ID } };
+  return JSON.stringify(out, null, 2) + '\n';
+}
+async function copySignalParams(){
+  const text = signalParamsText();
+  try{ await navigator.clipboard.writeText(text); signalParamsMsg = '已複製,貼給 Claude 說「更新 signal-params.json」就好'; }
+  catch(e){ signalParamsMsg = '沒辦法直接複製:\n' + text; }
+  renderAll();
+}
 async function checkForUpdate(){
+  fetchSignalParams();
   if (!UPDATE_CHECK_ENABLED || Date.now() - lastUpdateCheck < UPDATE_CHECK_GAP_MS) return;
   lastUpdateCheck = Date.now();
   try{
@@ -2790,7 +2839,7 @@ function computePositionUncached(){
 }
 
 /* ===================== 曝險與風險 =====================
-   00631L / 00675L 是正2 ETF,本身就有 2 倍槓桿;
+   00631L、00685L 這類正2 ETF,本身就有 2 倍槓桿;
    再用房貸借錢買,實際市場曝險是「部位市值 × 2」。 */
 function computeRisk(){
   const p = computePosition();
@@ -4611,8 +4660,9 @@ function renderHelp(){
         每按一下一筆,一個月可以記很多次。刻意不自動記:按了才算數,金額不一樣當月改那筆就好。點範本可以改金額/類別/說明,只影響之後記的。</li>
         <li><strong>隱藏金額</strong>(頁首 👁)— 所有金額換成 ••••、輸入框模糊,在外面打開時用。每台裝置各自記。</li>
         <li><strong>年度總結</strong>(總覽)— 一年的收支、淨資產變化(去年 12 月的快照到今年最新)、投資進出、房貸利息與還本。</li>
-        <li><strong>收盤後自動檢查</strong> — 每個交易日收盤後,GitHub Actions 用<em>預設</em>標的與<em>預設</em>訊號參數算一次均線訊號,
-        狀態改變、或續抱中離出場線不到 5% 時開 GitHub issue 通知。在這裡改過訊號參數的話,以 app 為準。</li>
+        <li><strong>收盤後自動檢查</strong> — 每個交易日收盤後,GitHub Actions 用 repo 裡 <code>docs/signal-params.json</code> 的標的與訊號參數算一次均線訊號,
+        狀態改變、或續抱中離出場線不到 5% 時開 GitHub issue 通知。「設定」分頁某檔的參數跟那份不一樣時會提示,按「複製參數檔」貼給 Claude 更新;
+        還沒更新前,通知跟 app 不一致時以 app 為準。</li>
       </ul>
     </div>
 
@@ -4997,7 +5047,7 @@ function runAllBacktests(){
   runIndexSim();   // 加權指數模擬(可拆:見 INDEX_SIM 區塊)
 }
 
-/* 正2(00631L+00675L)該投入多少錢的曝險目標計算。只管槓桿倍數剛好等於 2 的標的,
+/* 正2(槓桿 2 倍的標的,例如 00631L、00685L)該投入多少錢的曝險目標計算。只管槓桿倍數剛好等於 2 的標的,
    目前策略裡只有正2,之後如果加了別的槓桿倍數的標的,這裡先不處理(不特別去適配)。
 
    進度值:0=WATCH或剛EXIT(pyramidCount=0)、1..N=加碼到第幾層(N=兩檔裡較小的
@@ -5677,7 +5727,7 @@ function trendBadge(status){
   return `<span class="badge gray">WATCH 尚未進場</span>`;   // 資料足夠但還沒等到趨勢確認,不等於資料不夠
 }
 /* 正2 曝險目標卡片:目前曝險 vs 目標曝險,以及該加碼/減碼多少(現金/房貸兩個邊界值,
-   兩檔 00631L/00675L 均分)。只在有正2(槓桿2倍)標的時顯示。 */
+   各檔正2 均分)。只在有正2(槓桿2倍)標的時顯示。 */
 /* 動用紀錄合計跟標「房貸借款」的買進合計差超過 2%(最少 1 萬):設定頁的警告跟「今天要做什麼」共用 */
 /* 借了還沒用完的房貸:動用(含預定)合計 − 用房貸買進的合計,不超過還欠銀行的(還掉的就不是手上的錢了)。
    房貸買進順便記動用時先用這筆,不夠的才新增(2026-10 使用者:動用整數 35 萬、買了 348,496,剩的下次先用)。
@@ -6531,6 +6581,12 @@ function todoItems(){
   state.leverage.draws.filter(d => d.useDate >= today && daysBetweenISO(today, d.useDate) <= 7)
     .forEach(d => go('💳', `${d.useDate.slice(5).replace('-', '/')} 預定動用 NT$ ${fmt(d.amount)}`,
       d.useDate === today ? '今天撥款,確認銀行有撥進交割戶' : '銀行到那天才撥款;已經用它買進的,曝險先算進借款', 'log'));
+  // 本月繳款日以前自己提前還過一部分、扣款日過了、之後還沒對帳:app 照「還之後的餘額 × ‰」記最低還本(2026-12-24 使用者選的),
+  // 沒跟銀行對過,提醒看一下實際扣了多少(對過帳、或下個月就不列)
+  { const m = thisMonth(), pay = levPayDate(m), mp = leverageMonthPrincipal(), bc = state.leverage.bankCheck;
+    if (mp.early > 0 && pay <= today && !(bc && bc.date >= pay))
+      go('🧾', `本月提前還過 NT$ ${fmt(mp.early)},看一下 ${pay.slice(5).replace('-', '/')} 銀行實際扣的本金`,
+        `app 照「提前還之後的餘額 × 千分之 ${state.leverage.repayPermille}」算 NT$ ${fmt(mp.amount)};銀行扣的不一樣就跟 Claude 說,對完帳這條就不列`, 'bankchk'); }
   // 有借款、很久沒跟網路銀行對帳:提醒一次(對不上的由下面的 🩺 列)
   const rc = bankRecon();
   if (computeLeverage().usedAmount > 0 && (!rc || rc.days > BANK_RECON_DAYS))
@@ -6663,6 +6719,9 @@ function renderLeverage(){
           <div class="row sub"><span class="label">平均成本</span><span class="val">${avgCost.toFixed(2)}</span></div>
           ${gainRow(gain, lot.cost)}
           ` : lot || h.dup ? '' : `<div class="muted" style="margin-top:6px;">去「紀錄」分頁記買賣,才會自動算出成本跟損益。</div>`}
+          ${(() => { const df = signalParamDiff(it); return !df ? '' : `<div class="muted" style="margin:8px 0 4px;">⚠ ${df.missing ? '收盤後自動通知沒有檢查這檔' : '收盤後自動通知用的參數跟這檔不一樣:' + esc(df.diffs.join('、'))}
+            <button class="btn quiet" data-act="copy-signal-params" style="margin-top:6px;">📋 複製參數檔(貼給 Claude 更新通知用的參數)</button>
+            ${signalParamsMsg ? `<div style="white-space:pre-wrap; margin-top:4px;">${esc(signalParamsMsg)}</div>` : ''}</div>`; })()}
           <details class="adv">
             <summary>趨勢訊號參數(進階,通常不用改)</summary>
             <div class="body">
@@ -8048,6 +8107,7 @@ function onClick(el){
   // (以前 del-draw 不在名單裡:有還款紀錄的動用紀錄怎麼按都刪不掉,壓測抓到)
   if (!CONFIRM_ACTS.includes(act)) pendingConfirm = null;
   if (!['export', 'export-csv', 'import', 'copy-json', 'diag-copy'].includes(act)) dataMsg = '';
+  if (act !== 'copy-signal-params') signalParamsMsg = '';
   if (act !== 'diag-copy' && act !== 'fold') diagText = '';
 
   switch (act){
@@ -8093,6 +8153,7 @@ function onClick(el){
       return;
     }
     case 'copy-json': copyJSON(); return;
+    case 'copy-signal-params': copySignalParams(); return;
     case 'copy-backtest': copyBacktestReport(); return;
     case 'export-csv': exportCSV(); return;
     case 'add-repay': {

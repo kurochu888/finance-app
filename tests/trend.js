@@ -171,7 +171,7 @@ console.log('normalize():舊版存下來、沒有 splits 欄位的自動報價�
   const ph = [{ d:'2026-01-02', c:10 }, { d:'2026-01-05', c:11 }];
   const s = A.normalize({ instruments: [
     { key:'a', id:'00631L', leverage:2, auto:true, priceHistory: ph },
-    { key:'b', id:'00675L', leverage:2, auto:true, priceHistory: ph, splits: [] },
+    { key:'b', id:'00685L', leverage:2, auto:true, priceHistory: ph, splits: [] },
     { key:'c', id:'MYFUND', leverage:1, auto:false, priceHistory: ph }
   ]});
   must(s.instruments[0].priceHistory.length === 0, '舊版(沒有 splits)的自動報價歷史應該被清掉');
@@ -313,7 +313,7 @@ console.log('一檔出場、兩檔市值不一樣:減碼金額照市值比例分
       c *= h.length < 320 ? 1.002 : 0.985; h.push({ d: d.toISOString().slice(0, 10), c: Math.round(c * 1000) / 1000 }); }
     return h; };
   A.state = A.emptyState();
-  const [a, b] = A.state.instruments;   // 00631L 出場、00675L 續抱
+  const [a, b] = A.state.instruments;   // 00631L 出場、00685L 續抱
   b.priceHistory = mk(0); b.splits = [];
   let fall = 0;
   for (let f = 5; f < 60; f++){ a.priceHistory = mk(f); const t = A.computeTrend(a); if (t.status === 'WAIT_RECOVER' && t.pyramidCount === 0){ fall = f; break; } }
@@ -325,9 +325,9 @@ console.log('一檔出場、兩檔市值不一樣:減碼金額照市值比例分
   const plan = A.computeExposurePlan();
   must(plan && plan.progress === 0 && plan.deltaLoan < 0, `應該是目標 0%、要減碼:${JSON.stringify(plan && { progress: plan.progress, deltaLoan: plan.deltaLoan })}`);
   const txt = A.renderExposurePlanCard().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  const m675 = /00675L 約 NT\$ ([\d,]+)/.exec(txt), m631 = /00631L 約 NT\$ ([\d,]+)/.exec(txt);
+  const m675 = /00685L 約 NT\$ ([\d,]+)/.exec(txt), m631 = /00631L 約 NT\$ ([\d,]+)/.exec(txt);
   must(m675 && m631, '減碼沒有逐檔寫金額:' + txt.slice(0, 200));
-  if (m675) must(Number(m675[1].replace(/,/g, '')) <= 300000, `叫 00675L 賣 ${m675[1]},超過它的市值 30 萬`);
+  if (m675) must(Number(m675[1].replace(/,/g, '')) <= 300000, `叫 00685L 賣 ${m675[1]},超過它的市值 30 萬`);
   must(!/各半/.test(txt.split('可考慮減碼')[1] || ''), '減碼還寫各半');
 })();
 console.log('  ok');
@@ -387,7 +387,7 @@ console.log('computeExposurePlan():正2 曝險目標的代數解');
     s.leverage.creditLimit = 8000000;
     s.leverage.exposureTargets = { byLayer:[65, 130], hold:130 };
     const i631 = s.instruments.find(x => x.id === '00631L');
-    const i675 = s.instruments.find(x => x.id === '00675L');
+    const i675 = s.instruments.find(x => x.id === '00685L');
     [ [i631, n631], [i675, n675] ].forEach(([it, n]) => {
       it.trend = Object.assign({}, trend, { lastSeenStatus:'', lastSeenDate:'' });
       it.priceHistory = mkHist(prices.slice(0, n));
@@ -463,7 +463,7 @@ console.log('computeExposurePlan():正2 曝險目標的代數解');
   card = A.renderExposurePlanCard();
   must(!card.includes('已超過目標') && !card.includes('方案A') && card.includes('續抱期間不做再平衡'),
        '續抱期間曝險超過 130% 也不該提示減碼,只顯示目前曝險:' + card.replace(/\s+/g, ' ').slice(0, 200));
-  A.state.instruments.find(x => x.id === '00675L').trend.lastSeenStatus = 'WAIT_RECOVER';   // 只有一檔確認過也還算「剛轉成」
+  A.state.instruments.find(x => x.id === '00685L').trend.lastSeenStatus = 'WAIT_RECOVER';   // 只有一檔確認過也還算「剛轉成」
   must(A.computeExposurePlan().holdAdjustPending === true, '兩檔要都確認過 HOLD 才算調整完');
 
   // 接刀的每一層也只調整一次(2026-09-30):剛接到給金額,確認後這一層漲跌都不再叫你加碼/減碼
@@ -478,10 +478,10 @@ console.log('computeExposurePlan():正2 曝險目標的代數解');
   card = A.renderExposurePlanCard();
   must(!card.includes('方案A') && !card.includes('已超過目標') && card.includes('這一層已經調整過'),
        '確認過的這一層,曝險低於目標也不該再叫你加碼:' + card.replace(/\s+/g, ' ').slice(0, 200));
-  A.state.instruments.find(x => x.id === '00675L').trend.lastSeenLayers = 0;   // 其中一檔的層數跟看過的不一樣(剛接到新的一層)
+  A.state.instruments.find(x => x.id === '00685L').trend.lastSeenLayers = 0;   // 其中一檔的層數跟看過的不一樣(剛接到新的一層)
   must(A.computeExposurePlan().layerAdjustPending === true, '有一檔接到新的一層還沒確認,應該再給一次金額');
 
-  // 兩檔進度不同:00631L 在 n=78(HOLD),00675L 在 n=49(第1層)→ 取較小的 progress=1
+  // 兩檔進度不同:00631L 在 n=78(HOLD),00685L 在 n=49(第1層)→ 取較小的 progress=1
   A.state = setupState(78, 49, 0);
   p = A.computeExposurePlan();
   console.log(`  兩檔進度不同(HOLD vs 第1層): progress=${p.progress}(應為1,不是HOLD那檔的3)`);
@@ -603,7 +603,7 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
   must(ex && l1 && l2 && ex.t.exitDate && ex.t.exitDate === l1.t.exitDate && l1.t.exitDate === l2.t.exitDate, '測試路徑要有出場、第 1 層、第 2 層,而且是同一次出場');
   if (!(ex && l1 && l2)) return;
   const exitDate = ex.t.exitDate;
-  // sh = [00631L 股數, 00675L 股數],股價都是 1
+  // sh = [00631L 股數, 00685L 股數],股價都是 1
   const setup = (n, sh = [3000000, 3000000]) => {
     const s = A.emptyState();
     s.leverage.creditLimit = 8000000;
@@ -629,7 +629,7 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
   let card = A.renderExposurePlanCard();
   must(card.includes(`data-k="ownbase-${K().a}"`) && card.includes(`data-k="ownbase-${K().b}"`) && card.includes('賣光'), '出場卡片每檔一個可以改的欄位、叫你賣光');
   let todo = A.exposureTodo();
-  must(todo && todo.text.includes('出場:賣出') && todo.text.includes('00631L') && todo.text.includes('00675L'), '今天要做什麼要列兩檔出場:' + JSON.stringify(todo));
+  must(todo && todo.text.includes('出場:賣出') && todo.text.includes('00631L') && todo.text.includes('00685L'), '今天要做什麼要列兩檔出場:' + JSON.stringify(todo));
   // 1b) 市值不一樣、有房貸:房貸按市值比例分。400 萬 / 200 萬、借 120 萬 → 400 − 80 = 320 萬、200 − 40 = 160 萬
   A.state = setup(ex.n, [4000000, 2000000]);
   A.state.leverage.draws = [{ id:'d1', label:'', amount:1200000, useDate:'2000-01-03', note:'', repayments:[] }];
@@ -654,7 +654,7 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
     const s = setup(ex.n, [0, 0]);
     s.trades = [
       { id:'b1', date:'2000-01-01', symbol:'00631L', action:'buy', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
-      { id:'b2', date:'2000-01-01', symbol:'00675L', action:'buy', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
+      { id:'b2', date:'2000-01-01', symbol:'00685L', action:'buy', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
       { id:'s1', date: exitDate, symbol:'00631L', action:'sell', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
     ];
     s.leverage.draws = [{ id:'d1', label:'', amount:1000000, useDate:'2000-01-03', note:'', repayments:[{ id:'r1', date: exitDate, amount:1000000 }] }];
@@ -662,12 +662,12 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
     A.renderAll();
     must(amounts() === '2500000 / 2500000', `打開前已經賣掉、還了房貸:要還原成出場那一刻,各 250 萬,得到 ${amounts()}`);
   }
-  // 1e) 出場前用房貸買進 00675L 100 萬、出場那天才撥款:那筆借款也要分(300 萬 / 100 萬,借 100 萬 → 225 萬 / 75 萬)
+  // 1e) 出場前用房貸買進 00685L 100 萬、出場那天才撥款:那筆借款也要分(300 萬 / 100 萬,借 100 萬 → 225 萬 / 75 萬)
   {
     const s = setup(ex.n, [0, 0]);
     s.trades = [
       { id:'b1', date:'2000-01-01', symbol:'00631L', action:'buy', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
-      { id:'b2', date:'2000-01-01', symbol:'00675L', action:'buy', source:'loan', shares:1000000, price:1, amount:0, fee:0, note:'' },
+      { id:'b2', date:'2000-01-01', symbol:'00685L', action:'buy', source:'loan', shares:1000000, price:1, amount:0, fee:0, note:'' },
     ];
     s.leverage.draws = [{ id:'d1', label:'', amount:1000000, useDate: exitDate, note:'', repayments:[] }];
     A.state = s;
@@ -687,7 +687,7 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
   must(card.includes('只用自己的錢,不動用房貸') && card.includes('1,500,000') && !card.includes('方案B') && !card.includes('房貸額度'), '第 1 層卡片只給自有資金的金額:' + card.slice(0, 300));
   todo = A.exposureTodo();
   must(todo && todo.text.includes('用自有資金買') && todo.text.includes('00631L(第 1 層)'), '今天要做什麼要列「用自有資金買」:' + JSON.stringify(todo));
-  // 3) 00631L 出場後買了 100 萬:00631L 剩 50 萬、00675L 不受影響;出場前的買進不算
+  // 3) 00631L 出場後買了 100 萬:00631L 剩 50 萬、00685L 不受影響;出場前的買進不算
   const last = l1.t.lastDate;
   A.state.trades = [
     { id:'t0', date: '2000-01-01', symbol:'00631L', action:'buy', source:'cash', shares:1000, price:500, amount:0, fee:0, note:'' },
@@ -695,7 +695,7 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
   ];
   p = A.computeExposurePlan();
   must(Math.abs(item(p, 0).bought - 1000000) < 1 && Math.abs(item(p, 0).need - 500000) < 1 && Math.abs(item(p, 1).need - 1500000) < 1,
-    `00631L 買了 100 萬後剩 50 萬、00675L 還是 150 萬,得到 ${JSON.stringify(p.own.items.map(x => [x.bought, x.need]))}`);
+    `00631L 買了 100 萬後剩 50 萬、00685L 還是 150 萬,得到 ${JSON.stringify(p.own.items.map(x => [x.bought, x.need]))}`);
   // 4) 已調整完成:按鈕帶著要確認的那幾檔,這一層漲跌都不再給金額
   card = A.renderExposurePlanCard();
   const v = (card.match(/data-act="ack-hold" data-v="([^"]*)"/) || [])[1];
@@ -705,7 +705,7 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
   card = A.renderExposurePlanCard();
   must(!p.own.items.some(x => x.pending) && card.includes('這一層已經調整過') && !card.includes('這一層要買'), '確認過的這一層不再給金額');
   must(A.exposureTodo() === null, '確認過的這一層不該出現在今天要做什麼');
-  // 5) 第 2 層:累計 100%,00631L 300 − 100 = 200 萬、00675L 300 萬
+  // 5) 第 2 層:累計 100%,00631L 300 − 100 = 200 萬、00685L 300 萬
   A.state.instruments.forEach(it => { it.priceHistory = mkHist(prices.slice(0, l2.n)); });
   p = A.computeExposurePlan();
   must(item(p, 0).layer === 2 && item(p, 0).pending && Math.abs(item(p, 0).need - 2000000) < 1 && Math.abs(item(p, 1).need - 3000000) < 1,
@@ -713,13 +713,13 @@ console.log('接刀只用自有資金(2026-10,10-12 改成兩檔分開):每檔�
   // 6) 自己改金額(加上存款),只改那一檔
   A.onField('ownbase-' + K().a, { value: '8000000' });
   [oa, obb] = OB();
-  must(oa.amount === 8000000 && oa.auto === false && oa.exit === exitDate && obb.amount === 3000000 && obb.auto === true, `00631L 改成 800 萬、標成自己改的,00675L 不動:${amounts()}`);
+  must(oa.amount === 8000000 && oa.auto === false && oa.exit === exitDate && obb.amount === 3000000 && obb.auto === true, `00631L 改成 800 萬、標成自己改的,00685L 不動:${amounts()}`);
   must(Math.abs(item(A.computeExposurePlan(), 0).need - 7000000) < 1, '改成 800 萬後第 2 層要買 700 萬');
   A.onField('ownbase-' + K().a, { value: '' });
   must(OB()[0].amount === 8000000, '清空欄位那一下不算');
   A.onField('ownbase-amt', { value: '1' });
   must(OB()[0].amount === 8000000 && OB()[1].amount === 3000000, '舊版的欄位名稱(ownbase-amt)不能改到任何一檔');
-  // 7) 00631L 換了一輪出場(記的是上一輪的),而且出場後已經買過:記 0,卡片請使用者自己填;00675L 照舊
+  // 7) 00631L 換了一輪出場(記的是上一輪的),而且出場後已經買過:記 0,卡片請使用者自己填;00685L 照舊
   A.state.leverage.ownBases[K().a] = { exit: '1999-01-01', amount: 5000000, auto: true };
   A.renderAll();
   [oa, obb] = OB();
@@ -800,7 +800,7 @@ console.log('接刀只用自有資金:兩檔出場差一天(先出場的先轉�
     });
     s.trades = [
       { id:'b1', date:'2000-01-01', symbol:'00631L', action:'buy', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
-      { id:'b2', date:'2000-01-01', symbol:'00675L', action:'buy', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
+      { id:'b2', date:'2000-01-01', symbol:'00685L', action:'buy', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
     ].concat(extra);
     s.leverage.draws = [{ id:'d1', label:'', amount:1000000, useDate:'2000-01-03', note:'', repayments:[] }];
     return { s, a, b };
@@ -832,9 +832,9 @@ console.log('接刀只用自有資金:兩檔出場差一天(先出場的先轉�
   for (let n = nA; n <= prices.length && !n0; n++){ const r = build(n); if (A.computeTrend(r.a).status === 'HOLD' && A.computeTrend(r.b).status === 'WAIT_RECOVER' && A.computeTrend(r.b).pyramidCount >= 1) n0 = n; }
   must(n0, '測試路徑要有「A 已轉回續抱、B 還在接刀」的那天');
   if (!n0) return;
-  const buys = [sellA, { id:'s2', date: exitB, symbol:'00675L', action:'sell', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
+  const buys = [sellA, { id:'s2', date: exitB, symbol:'00685L', action:'sell', source:'cash', shares:3000000, price:1, amount:0, fee:0, note:'' },
     { id:'b3', date: D[52], symbol:'00631L', action:'buy', source:'cash', shares:1000000, price:1, amount:0, fee:0, note:'' },
-    { id:'b4', date: D[52], symbol:'00675L', action:'buy', source:'cash', shares:500000, price:1, amount:0, fee:0, note:'' }];
+    { id:'b4', date: D[52], symbol:'00685L', action:'buy', source:'cash', shares:500000, price:1, amount:0, fee:0, note:'' }];
   ({ s, a, b } = build(n0, buys));
   s.leverage.ownBases[a.key] = { exit: exitA, amount: 2500000, auto: true };
   s.leverage.ownBases[b.key] = { exit: exitB, amount: 4000000, auto: false };
