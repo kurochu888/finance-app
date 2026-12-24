@@ -76,6 +76,10 @@
   .topbar .eye.on{opacity:1;}
   body.privacy .content input[type=number]:not(:focus){filter:blur(5px);}
   /* 自動算的數字(持股與報價的股數):跟輸入框同一排、同樣高度,但不是框(2026-12-24) */
+/* 股票分頁每檔的股數/成本:框上加小標(2026-12-24,以前兩個框並排、填了數字就看不出哪個是哪個) */
+.erow.sk-nums{align-items:flex-end;}
+.sk-num{flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--sub);}
+.erow .sk-num .f-amt{width:100%; min-width:0; max-width:none; flex:none;}
 .ro-val{ padding:12px 2px; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
 .amt-hint{font-size:12px; color:var(--sub); font-weight:400; white-space:nowrap;}
   .amt-hint:empty{display:none;}
@@ -867,8 +871,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這個 Artifact 的雲端資料庫,只有你的 Claude 帳號看得到。';
-const BUILD_VERSION = '2026-12-24 · 0c32285707';
-const BUILD_HASH = '0c32285707';
+const BUILD_VERSION = '2026-12-24 · ff0379d2f5';
+const BUILD_HASH = 'ff0379d2f5';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -4208,8 +4212,8 @@ function stockTrendChart(){
   ], { label: '每天的總值與成本', height: 130, hint: '點圖上任一處看那天的數字' }) : '';
   // 沒有圖的時候只留一行小字(2026-12-23:以前兩段置中的說明撐出一大張空卡片)
   const note = t => `<div class="muted" style="font-size:12px; margin-top:6px;">${t}</div>`;
-  if (!today && !daily) return note(`還沒有走勢:開盤中 app 開著(在前景)每分鐘自動記一個點,畫今天的線;每天的總值在隔天早上 ${STOCK_FINAL_HOUR} 點以後打開 app 時用收盤價定案,`
-    + (days.length ? `目前只有 ${days.length} 天,` : '') + `至少 2 天才畫得出線。`);
+  // 一張圖都沒有:一行就好,怎麼記的寫在說明頁(2026-12-24,以前一整段)
+  if (!today && !daily) return note(`還沒有走勢 · 開盤中 app 開著會自動記${days.length ? `(每天的線要 2 天,目前 ${days.length} 天)` : ''}`);
   const dailyNote = daily ? '' : note(`每天的走勢:隔天早上 ${STOCK_FINAL_HOUR} 點以後打開 app 時用收盤價定案,` + (days.length ? `目前只有 ${days.length} 天,` : '') + `至少 2 天才畫得出線。`);
   return (today ? `<div class="muted" style="font-size:12px; margin-top:6px;">今天(早上 ${STOCK_DAY_START_HOUR} 點起;開盤中 app 開著每分鐘自動一個點,只存在這台裝置)</div>${today}`
       : note(`今天的走勢:開盤中 app 開著(在前景)每分鐘自動抓一次報價,不用按。`))
@@ -4227,10 +4231,13 @@ function renderStocks(){
           <span class="muted" id="sk-name-${h.id}" style="flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px;">${stockNameText(h)}</span>
           ${xDel('del-stock', h.id)}
         </div>
-        <div class="erow">
-          <input class="f-amt" type="number" inputmode="decimal" data-k="sk-shares-${h.id}" value="${h.shares || ''}" placeholder="股數" aria-label="股數">
-          <input class="f-amt" type="number" inputmode="decimal" data-k="sk-cost-${h.id}" value="${h.cost || ''}" placeholder="平均成本/股" aria-label="平均成本">
-          ${QUOTES_ENABLED ? '' : `<input class="f-amt" type="number" inputmode="decimal" data-k="sk-price-${h.id}" value="${h.price || ''}" placeholder="現價" aria-label="現價">`}
+        <div class="erow sk-nums">
+          <label class="sk-num"><span>股數</span>
+            <input class="f-amt" type="number" inputmode="decimal" data-k="sk-shares-${h.id}" value="${h.shares || ''}" placeholder="股數"></label>
+          <label class="sk-num"><span>平均成本(每股${r.us ? ',美元' : ''})</span>
+            <input class="f-amt" type="number" inputmode="decimal" data-k="sk-cost-${h.id}" value="${h.cost || ''}" placeholder="平均成本"></label>
+          ${QUOTES_ENABLED ? '' : `<label class="sk-num"><span>現價</span>
+            <input class="f-amt" type="number" inputmode="decimal" data-k="sk-price-${h.id}" value="${h.price || ''}" placeholder="現價"></label>`}
         </div>
         <div class="muted" style="font-size:12px; margin-top:6px;" id="sk-line-${h.id}">${tx.line}</div>
         <div style="font-size:13px; margin-top:2px;" id="sk-pnl-${h.id}" class="${tx.pnlCls}">${tx.pnl}</div>
@@ -4259,9 +4266,10 @@ function renderStocks(){
       ${t.noFx ? `<div class="notice" style="margin-top:8px;">有 ${t.noFx} 檔美股還沒有匯率,沒算進總值。${QUOTES_ENABLED ? '按「更新報價」會一起抓匯率。' : '在上面填美元匯率。'}</div>` : ''}
       ${QUOTES_ENABLED ? `<button class="btn solid" data-act="stock-quotes" ${stockBusy ? 'disabled' : ''}>${stockBusy ? '更新中…' : '🔄 更新報價'}</button>` : ''}
       ${stockMsg ? `<div class="muted" style="font-size:12px; margin-top:6px;">${esc(stockMsg)}</div>` : ''}
-      <div class="row" style="margin-top:10px;"><span class="label">算進淨資產</span>
-        <select data-k="sk-asset" aria-label="算進哪個資產細項" style="max-width:62%;">${assetOpts}</select></div>
-      <div class="muted" style="font-size:12px;">${linked ? `資產頁的「${esc(linked.name || '(沒有名稱)')}」跟著這裡的總值自動更新。` : '選一個資產細項,它的金額就會跟著這裡的總值更新;原本自己記股票市值的那一項直接選它,才不會算兩次。'}</div>
+      <div style="margin-top:10px;">${fold('sk-asset', '算進淨資產', `
+        <select data-k="sk-asset" aria-label="算進哪個資產細項" style="width:100%;">${assetOpts}</select>
+        <div class="muted" style="font-size:12px; margin-top:6px;">${linked ? `資產頁的「${esc(linked.name || '(沒有名稱)')}」跟著這裡的總值自動更新。` : '選一個資產細項,它的金額就會跟著這裡的總值更新;原本自己記股票市值的那一項直接選它,才不會算兩次。'}</div>`,
+        { sub: linked ? '→ ' + esc(linked.name || '(沒有名稱)') : '不算進資產頁' })}</div>
     </div>
 
     ${cardOpen('sk-trend', `走勢`, {})}
@@ -4269,7 +4277,7 @@ function renderStocks(){
     </div>
 
     ${cardOpen('sk-hold', `持股`, { sub: state.stocks.holdings.length + ' 檔' })}
-      <div class="muted" style="font-size:12px;">代號數字開頭是台股(新台幣,上市上櫃都可以,例如 2330、00631L),英文是美股(美元,例如 AAPL、BRK.B)。成本填每股平均成本。${t.rows.length > 1 ? '按住左邊的 ⠿ 上下拉可以改順序。' : ''}</div>
+      <details class="tip" style="margin-bottom:8px;"><summary>代號、成本怎麼填</summary><div class="body">代號數字開頭是台股(新台幣,上市上櫃都可以,例如 2330、00631L),英文是美股(美元,例如 AAPL、BRK.B)。成本填每股平均成本。${t.rows.length > 1 ? '按住左邊的 ⠿ 上下拉可以改順序。' : ''}</div></details>
       ${rowsHtml || `<div class="empty">還沒有股票。</div>`}
       <button class="btn" data-act="add-stock">＋ 新增股票</button>
       ${QUOTES_ENABLED ? `<div style="margin-top:10px;">${fold('etf-nav', 'ETF 即時折溢價', () => `
