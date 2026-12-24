@@ -487,7 +487,9 @@ check('借款超過「市值 + 額度」:曝險比例顯示 —、負的金額�
   A.currentTab = 'leverage'; A.levTab = 'signal'; A.renderAll();
   const h = document.getElementById('content').innerHTML.replace(/<[^>]+>/g, ' ');
   if (/NT\$ -\d/.test(h)) return '負的金額寫成「NT$ -…」';
-  if (/加碼第|方案B/.test(h)) return '分母是負的還給加碼/減碼金額';
+  // 曝險目標設定(2026-12-24 搬到訊號分頁)本來就列「加碼第 N 層」,只看它前面的曝險卡
+  const card = document.getElementById('content').innerHTML.split('data-cf="st-exptarget"')[0].replace(/<[^>]+>/g, ' ');
+  if (/加碼第|方案B/.test(card)) return '分母是負的還給加碼/減碼金額';
   A.levTab = 'overview'; A.renderAll();
   const h2 = document.getElementById('content').innerHTML.replace(/<[^>]+>/g, ' ');
   if (!/−NT\$ 400,000/.test(h2)) return '自己的錢沒有寫成 −NT$ 400,000';

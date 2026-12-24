@@ -515,7 +515,7 @@ console.log('層數上限比曝險目標設定的層數多:多出來的層沿用
   const plan = A.computeExposurePlan();
   must(plan && plan.progress === 3 && plan.targetRatio === 150, `接刀第三層(設定只有兩層)的目標應該沿用第二層 150%,得到 ${plan && plan.targetRatio}%`);
   // 設定頁要列出第三層可以填,填了要生效
-  A.levTab = 'settings';
+  A.levTab = 'signal';   // 曝險目標設定 2026-12-24 起在訊號分頁
   const html = A.renderLeverage();
   must(/加碼第 3 層的目標曝險/.test(html), '層數上限改成 3,設定頁沒有第 3 層可以填');
   A.onField('expo-layer-2', { value: '170' });
@@ -574,7 +574,7 @@ console.log('跌到出場線才賣的未實現');
     must(at >= 0 && /class="val (pos|neg)">[+−]NT\$ [\d,]+/.test(seg), '每檔那一行要列金額:' + seg.replace(/<[^>]*>/g, ' ')); }
   must(Math.abs(x.drop - (1 - t.exitLine / it.price)) < 1e-9, '市值少幾 % 要對');
   A.levTab = 'overview';
-  must(A.renderLeverage().includes('跌到出場線才賣的未實現') && A.renderOverview().includes('跌到出場線才賣的未實現'), '損益卡跟總覽都要顯示');
+  must(A.renderLeverage().includes('跌到出場線才賣的未實現'), '損益卡要顯示');
   // 股價已經在出場線下面:用目前股價,不能比現在還高
   it.price = t.exitLine * 0.95;
   must(A.exitScenario().rows[0].px === it.price, '股價低於出場線時用目前股價');

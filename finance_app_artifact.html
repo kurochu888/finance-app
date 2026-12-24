@@ -75,7 +75,9 @@
   .topbar .eye{flex:0 0 auto; border:none; background:none; cursor:pointer; font-size:15px; padding:0 2px 8px; opacity:.55;}
   .topbar .eye.on{opacity:1;}
   body.privacy .content input[type=number]:not(:focus){filter:blur(5px);}
-  .amt-hint{font-size:12px; color:var(--sub); font-weight:400; white-space:nowrap;}
+  /* 自動算的數字(持股與報價的股數):跟輸入框同一排、同樣高度,但不是框(2026-12-24) */
+.ro-val{ padding:12px 2px; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
+.amt-hint{font-size:12px; color:var(--sub); font-weight:400; white-space:nowrap;}
   .amt-hint:empty{display:none;}
   body.privacy .amt-hint{visibility:hidden;}
   .content{
@@ -865,8 +867,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這個 Artifact 的雲端資料庫,只有你的 Claude 帳號看得到。';
-const BUILD_VERSION = '2026-12-24 · 922b7b0a62';
-const BUILD_HASH = '922b7b0a62';
+const BUILD_VERSION = '2026-12-24 · 0c32285707';
+const BUILD_HASH = '0c32285707';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -3383,15 +3385,8 @@ function renderOverview(){
       return `
       ${cardOpen('ov-invest', `投資部位`, {})}
         <div class="big-num ${cls}">${sign}</div>
-        <div class="big-sub">整體損益(已扣借款利息)</div>
-        ${xirrRow(p)}
-        <div class="row"><span class="label">目前市值</span><span class="val">NT$ ${fmt(p.marketValue)}</span></div>
-        ${(() => { const x = exitScenario(p); return x.anyLine ? `<div class="row"><span class="label">跌到出場線才賣的未實現</span><span class="val ${x.unrealized >= 0 ? 'pos' : 'neg'}">${(x.unrealized >= 0 ? '+' : '−') + 'NT$ ' + fmt(Math.abs(x.unrealized))}</span></div>` : ''; })()}
-        <div class="row"><span class="label">淨投入自有資金</span><span class="val">${money(p.netCash)}</span></div>
-        <div class="row"><span class="label">用房貸買進</span><span class="val">NT$ ${fmt(p.buyLoan)}</span></div>
-        ${p.repaid ? `<div class="row"><span class="label">已還房貸本金</span><span class="val">NT$ ${fmt(p.repaid)}</span></div>` : ''}
-        <div class="row"><span class="label">累計報酬(對累計自有投入)</span><span class="val">${p.ownIn > 0 ? fmtPct(p.returnOnCash) : '—'}</span></div>
-        <button class="btn" data-act="go" data-v="leverage">看明細與買賣紀錄</button>
+        <div class="big-sub">整體損益(已扣借款利息)${p.ownIn > 0 ? ` · 累計報酬 ${fmtPct(p.returnOnCash)}` : ''}</div>
+        <button class="linkish" style="padding:8px 0 0; color:var(--accent); font-size:13px;" data-act="go" data-v="leverage">市值、年化、出場線、借款 → 槓桿頁</button>
       </div>`;
     })()}
 
@@ -3401,16 +3396,14 @@ function renderOverview(){
       <div class="row"><span class="label">結餘</span><span class="val ${flow.balance >= 0 ? 'pos' : 'neg'}">${money(flow.balance)}</span></div>
       ${!txOfMonth(viewMonth).length ? `<div class="empty">這個月還沒有交易紀錄。</div>
       <button class="btn" data-act="go" data-v="ledger">去記一筆</button>` : ''}
-    </div>
-
-    ${catList.length ? `
-    ${cardOpen('ov-cats', `支出類別`, {})}
+      ${catList.length ? `
+      <div class="muted" style="margin:12px 0 2px; font-size:12px; font-weight:700;">支出類別</div>
       ${catList.map(e => {
         const pct = flow.expense ? e.amount / flow.expense * 100 : 0;
         return `<div class="row"><span class="label">${esc(e.name)}</span><span class="val">NT$ ${fmt(e.amount)}(${pct.toFixed(0)}%)</span></div>
         <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>`;
-      }).join('')}
-    </div>` : ''}
+      }).join('')}` : ''}
+    </div>
 
     ${renderYearCard()}
 
@@ -3689,6 +3682,8 @@ function renderTemplates(){
   const cats = knownCats();
   // 平常收著(2026-11 使用者要的,範本多了占一大塊);還沒有範本、正在改某一筆時攤開
   const done = list.filter(t => tplMonthCount(t, m)).length;
+  // 還沒有範本:不畫一整張空卡(2026-12-24,以前一大段說明佔掉 180px),只在「存成固定收支」按鈕下面一行灰字
+  if (!list.length) return '';
   const body = () => `
       ${list.length ? list.map(t => {
         const n = tplMonthCount(t, m);
@@ -3772,6 +3767,7 @@ function renderLedger(){
       <div class="field"><label>說明(可留空)</label><input data-k="d-desc" value="${esc(draft.desc)}" placeholder="例如:超市採買"></div>
       <button class="btn solid" data-act="add-tx">新增紀錄</button>
       <button class="btn quiet" data-act="save-tpl">把上面填的存成固定收支</button>
+      ${state.templates.length ? '' : `<div class="muted" style="font-size:12px; margin-top:6px;">月薪、保險費這類每月都有的,存成固定收支之後按一下就記好</div>`}
       ${draftError ? `<div class="muted neg" style="text-align:center; margin-top:8px;">${esc(draftError)}</div>` : ''}
     </div>
     ${renderTemplates()}
@@ -4476,7 +4472,7 @@ function renderHelp(){
       買賣紀錄的來源要選「房貸借款」(一部分自己的錢、一部分房貸的話選「兩者都有」,填房貸出的金額,
       會照比例拆成自有、房貸兩筆紀錄,手續費也照股數分),同時在<strong>同一個分頁的「房貸動用記錄」</strong>把對應那筆
       的動用日期與金額更新——借款餘額跟利息都是從動用記錄算出來的,不是從買賣紀錄自動推算,
-      這兩邊要自己保持一致。「借款與利息」卡片會在兩邊金額對不起來時跳提醒,可以拿來對帳。</p>
+      這兩邊要自己保持一致。「設定」分頁的「借款狀況」卡片會在兩邊金額對不起來時跳提醒,可以拿來對帳。</p>
       <h4>看到出場訊號(EXIT,或曝險目標卡片顯示已超過目標)</h4>
       <p>賣掉之後一樣要到「紀錄」分頁記一筆賣出。<strong>賣出的錢要不要拿去還房貸,是你自己的選擇</strong>:
       想降低借款餘額就記一筆還款;想留著現金等下次 RECOVER 訊號再買回,就先不記還款。</p>
@@ -4547,7 +4543,7 @@ function renderHelp(){
       <p>兩檔正2 各自算「進度」——0 表示還沒進場或剛出場、1 到 N 表示加碼到第幾層(N 是加碼層數上限)、
       N+1 表示已經確認 HOLD——<strong>取兩檔裡比較保守(數字較小)的那個</strong>當整組現在的階段,
       因為兩檔經濟上幾乎是同一個賭注,一檔先轉弱就該一起保守,不各自獨立判斷。每個階段對應的目標曝險比例
-      在<strong>「設定」分頁的「曝險目標設定」</strong>可以調。</p>
+      在<strong>「訊號」分頁的「曝險目標設定」(在曝險目標卡下面)</strong>可以調。</p>
       <p>算出目標曝險金額後,拿現在的部位淨值去反推「該投入多少錢」,給兩個方案:</p>
       <ul>
         <li><strong>方案A(現金)</strong>——自己拿新的錢出來買,等於幫這個部位多墊一筆本金(像買房付頭期款),
@@ -4596,7 +4592,7 @@ function renderHelp(){
       利息記在每月繳款日(「設定」分頁填幾號,預設 1 號),繳款日還沒到不記;金額跟銀行一樣以日計息:
       每筆動用從上次繳款日到這次繳款日,每天的餘額 × 年利率 ÷ 365 加總,中途還款、動用、升降息都照日期分段。
       你把某個月那筆刪掉,那個月不會被補記。</p>
-      <p><strong>每月最低還本</strong>:理財型房貸每月要還一部分本金。「設定」分頁「借款與利息」填千分之幾(預設 5),
+      <p><strong>每月最低還本</strong>:理財型房貸每月要還一部分本金。「設定」分頁「房貸設定」填千分之幾(預設 5),
       每月繳款日(跟利息同一天)會在每筆動用底下自動記一筆還款 = 那天的剩餘餘額 × 千分之幾(所以金額逐月遞減),標「自動」。
       繳款日填 31 號、那個月沒有 31 號就記在月底;改繳款日時本月已經記的那幾筆會一起搬到新日期。
       繳款日以前動用的都要還(同一個月才動用的也算,銀行照繳款日的餘額扣),繳款日以後才動用的下個月起;
@@ -4635,7 +4631,7 @@ function renderHelp(){
         整體損益),當月之內每次開啟或改資產/負債都會更新,過了月份就固定。總覽的淨資產可以手動改,
         本月改過就不再自動更新,旁邊會出現「改回自動」。總覽的淨資產走勢用這個畫;每日紀錄還不夠兩筆時,槓桿頁的圖也會退回用它。
         沒開過 app 的月份會留空,間隔才不會失真。</li>
-        <li><strong>跟網路銀行對帳</strong>:「設定」分頁「借款與利息」卡的「跟網路銀行對帳」,填網路銀行顯示的借款餘額、下一期利息,
+        <li><strong>跟網路銀行對帳</strong>:「設定」分頁「借款狀況」卡的「跟網路銀行對帳」,填網路銀行顯示的借款餘額、下一期利息,
           app 跟同一天自己算的比;差額剛好是某一筆動用(例如預定動用其實已經撥款)或還款(例如自動還本銀行還沒扣)會直接指出來,
           利息對不上會推算銀行實際用的年利率。有借款、超過 40 天沒對,「今天要做什麼」會提醒一次。一般型房貸(資產頁負債的「房貸設定」)也可以對:填銀行顯示的剩餘本金跟本期應繳,差一期本金、月付推算出來的利率不一樣都會指出來。</li>
         <li><strong>每日備份</strong>:每天第一次開啟存一份完整快照,可在總覽的「資料」卡還原。匯入備份、還原備份、載入範例、清空全部之前,也會先把當時的資料存成一份(名稱是「日期 時間 還原前」這類),按錯了可以再還原回來。
@@ -6054,6 +6050,38 @@ function trendDrawdownRows(it){
   return `<div class="row sub"><span class="label">目前回撤(高點 ${dd.peak.c.toFixed(2)},${ymd(dd.peak.d)})</span><span class="val ${dd.cur <= -10 ? 'neg' : ''}">${dd.cur > -0.05 ? '在高點' : dd.cur.toFixed(1) + '%'}</span></div>
           <div class="row sub"><span class="label">${dd.from.slice(0, 4)} 年起最大回撤</span><span class="val">${dd.mdd > -0.05 ? '—' : `${dd.mdd.toFixed(1)}%(${ymd(dd.mddPeak.d)} → ${ymd(dd.mddLow.d)})`}</span></div>`;
 }
+/* 持股與報價的槓桿倍數欄位:認得的代號(00631L、0050…)倍數是對的、幾乎不會改,收進「進階」;
+   沒代號、不認得的代號、或倍數跟認得的不一樣(自己改過)才放在外面(2026-12-24,每檔省一個大輸入框) */
+const levField = it => `<div class="field"><label>槓桿倍數(正2 填 2,一般股票填 1)</label>
+            <input type="number" inputmode="decimal" step="0.5" data-k="in-lev-${it.key}" value="${it.leverage}"></div>`;
+function levShown(it){
+  const k = KNOWN_INSTRUMENTS.find(x => x.id === it.id);
+  return !k || k.leverage !== it.leverage;
+}
+/* 曝險目標設定(2026-12-24 從「設定」分頁搬到「訊號」分頁、放在曝險目標卡下面:改完不用切分頁就看得到結果) */
+function renderExpoTargetSettings(){
+  const L = state.leverage;
+  return `
+    ${cardOpen('st-exptarget', `曝險目標設定`, { def:'closed' })}
+      <details class="tip" style="margin-bottom:10px;"><summary>這個設定是做什麼用的</summary><div class="body">正2(00631L/00685L)加碼到第幾層,該把曝險拉到多少% ——上面的「正2 曝險目標」卡照這個算出該投入/該減碼多少錢。</div></details>
+      <div class="field"><label>接刀各層怎麼算</label>
+        <div>${[['exposure', '曝險比例(%)'], ['own', '只用自有資金(不動用房貸)']].map(([v, t]) =>
+          `<button class="seg-btn ${L.exposureTargets.mode === v ? 'on' : ''}" data-act="expo-mode" data-v="${v}">${t}</button>`).join('')}</div></div>
+      ${L.exposureTargets.mode === 'own' ? `
+        ${Array.from({ length: expoLayerCount() }, (_, i) => ownLayerPct(L.exposureTargets, i + 1)).map((v, i) => `
+          <div class="field"><label>加碼第 ${i+1} 層:累計用掉接刀自有資金的(%)</label>
+            <input type="number" inputmode="decimal" data-k="expo-own-${i}" value="${v}"></div>
+        `).join('')}
+        <div class="muted" style="margin-bottom:10px; font-size:12px;">例如 50、100:第一層用一半、第二層用完,接刀期間不動用房貸。兩檔分開算:每檔出場時 app 自動記下這檔的自有資金
+          (這檔出場時的市值 − 按市值比例分到的房貸;不含 0050 這類 1 倍標的),可以在「訊號」分頁的曝險卡改。兩檔都轉回續抱才照下面的 % 動用房貸。</div>
+      ` : Array.from({ length: expoLayerCount() }, (_, i) => layerTarget(L.exposureTargets, i + 1)).map((v, i) => `
+        <div class="field"><label>加碼第 ${i+1} 層的目標曝險(%)</label>
+          <input type="number" inputmode="decimal" data-k="expo-layer-${i}" value="${v}"></div>
+      `).join('')}
+      <div class="field"><label>兩檔都 HOLD(轉回續抱)的目標曝險(%)</label>
+        <input type="number" inputmode="decimal" data-k="expo-hold" value="${L.exposureTargets.hold}"></div>
+    </div>`;
+}
 function renderTrendTab(){
   const trends = computeAllTrends();
   return `
@@ -6061,6 +6089,7 @@ function renderTrendTab(){
     ${renderStaleSignalAlert()}
     ${renderTrendChangeAlerts()}
     ${renderExposurePlanCard()}
+    ${renderExpoTargetSettings()}
     ${cardOpen('sg-trend', `均線趨勢訊號`, {})}
       <details class="tip" style="margin-bottom:12px;"><summary>這個訊號怎麼用</summary><div class="body">只顯示訊號,不會自動買賣——參考「距出場線」(續抱中)或「下一層加碼」「轉回續抱」(接刀中)的價位自己決定要不要動作。價位是用今天的均線估明天的,均線每天會再動一點,實際買賣一樣記在「紀錄」分頁。
         有加 0050 的話,正2 接刀中會多一列「先到先轉回」:0050 或這檔誰先轉回續抱,就可以把留著的錢全部進場(只是提醒,不改這檔自己的訊號跟曝險卡)。</div></details>
@@ -6705,13 +6734,13 @@ function renderLeverage(){
             : `<div style="text-align:right; margin:-4px 0 6px;"><button class="linkish muted" data-act="inst-off" data-id="${it.key}" style="padding:0; font-size:12px; color:var(--sub); font-weight:400;">停用這檔(不抓報價、不看訊號,買賣紀錄留著)▸</button></div>`}
           ${it.id && it.off && !off ? `<div class="muted neg" style="margin-bottom:8px;">設成停用了,但還有持股,照常抓報價、算訊號;賣光之後才會停。</div>` : ''}
           <div class="grid2">
-            <div class="field"><label>股數${hasTrades() ? '(自動)' : ''}</label>
-              <input type="number" inputmode="decimal" data-k="in-shares-${it.key}" value="${h.shares || ''}" ${hasTrades() ? 'readonly' : ''}></div>
+            <div class="field"><label>股數${hasTrades() ? '(買賣紀錄加總)' : ''}</label>
+              ${hasTrades() ? `<div class="ro-val">${(Number(h.shares) || 0).toLocaleString('en-US')}</div>`
+                : `<input type="number" inputmode="decimal" data-k="in-shares-${it.key}" value="${h.shares || ''}">`}</div>
             <div class="field price-field"><label>股價</label>
               <input type="number" inputmode="decimal" step="0.01" data-k="in-price-${it.key}" value="${it.price || ''}"></div>
           </div>
-          <div class="field"><label>槓桿倍數(正2 填 2,一般股票填 1)</label>
-            <input type="number" inputmode="decimal" step="0.5" data-k="in-lev-${it.key}" value="${it.leverage}"></div>
+          ${levShown(it) ? levField(it) : ''}
           <div class="row"><span class="muted">市值</span><span class="val" id="out-val-${it.key}">NT$ ${fmt(h.value)}</span></div>
           ${hasCost ? `
           <div class="row sub"><span class="label">投資金額</span><span class="val">NT$ ${fmt(lot.cost)}</span></div>
@@ -6723,8 +6752,9 @@ function renderLeverage(){
             <button class="btn quiet" data-act="copy-signal-params" style="margin-top:6px;">📋 複製參數檔(貼給 Claude 更新通知用的參數)</button>
             ${signalParamsMsg ? `<div style="white-space:pre-wrap; margin-top:4px;">${esc(signalParamsMsg)}</div>` : ''}</div>`; })()}
           <details class="adv">
-            <summary>趨勢訊號參數(進階,通常不用改)</summary>
+            <summary>${levShown(it) ? '' : '槓桿倍數、'}趨勢訊號參數(進階,通常不用改)</summary>
             <div class="body">
+              ${levShown(it) ? '' : levField(it)}
               <div class="grid2">
                 <div class="field"><label>快線(日)</label><input type="number" inputmode="decimal" data-k="sig-maFast-${it.key}" value="${it.trend.maFast}"></div>
                 <div class="field"><label>慢線(日)</label><input type="number" inputmode="decimal" data-k="sig-maSlow-${it.key}" value="${it.trend.maSlow}"></div>
@@ -6761,27 +6791,7 @@ function renderLeverage(){
           </div>` : ''}` : ''}
     </div>
 
-    ${cardOpen('st-exptarget', `曝險目標設定`, { def:'closed' })}
-      <details class="tip" style="margin-bottom:10px;"><summary>這個設定是做什麼用的</summary><div class="body">正2(00631L/00685L)加碼到第幾層,該把曝險拉到多少% ——「訊號」分頁會照這個算出該投入/該減碼多少錢。</div></details>
-      <div class="field"><label>接刀各層怎麼算</label>
-        <div>${[['exposure', '曝險比例(%)'], ['own', '只用自有資金(不動用房貸)']].map(([v, t]) =>
-          `<button class="seg-btn ${L.exposureTargets.mode === v ? 'on' : ''}" data-act="expo-mode" data-v="${v}">${t}</button>`).join('')}</div></div>
-      ${L.exposureTargets.mode === 'own' ? `
-        ${Array.from({ length: expoLayerCount() }, (_, i) => ownLayerPct(L.exposureTargets, i + 1)).map((v, i) => `
-          <div class="field"><label>加碼第 ${i+1} 層:累計用掉接刀自有資金的(%)</label>
-            <input type="number" inputmode="decimal" data-k="expo-own-${i}" value="${v}"></div>
-        `).join('')}
-        <div class="muted" style="margin-bottom:10px; font-size:12px;">例如 50、100:第一層用一半、第二層用完,接刀期間不動用房貸。兩檔分開算:每檔出場時 app 自動記下這檔的自有資金
-          (這檔出場時的市值 − 按市值比例分到的房貸;不含 0050 這類 1 倍標的),可以在「訊號」分頁的曝險卡改。兩檔都轉回續抱才照下面的 % 動用房貸。</div>
-      ` : Array.from({ length: expoLayerCount() }, (_, i) => layerTarget(L.exposureTargets, i + 1)).map((v, i) => `
-        <div class="field"><label>加碼第 ${i+1} 層的目標曝險(%)</label>
-          <input type="number" inputmode="decimal" data-k="expo-layer-${i}" value="${v}"></div>
-      `).join('')}
-      <div class="field"><label>兩檔都 HOLD(轉回續抱)的目標曝險(%)</label>
-        <input type="number" inputmode="decimal" data-k="expo-hold" value="${L.exposureTargets.hold}"></div>
-    </div>
-
-    ${cardOpen('st-loan', `借款與利息`, {})}
+    ${cardOpen('st-loan', `借款狀況`, {})}
       <div class="row"><span class="label">借款餘額(還欠銀行)</span><span class="val" id="out-usedAmount">NT$ ${fmt(r.usedAmount)}</span></div>
       ${(() => {
         // 動用日在未來的(預定動用)不算借款、也不是已還——以前「已還」用「累計動用 − 餘額」倒推,預定動用被當成已還
@@ -6793,23 +6803,6 @@ function renderLeverage(){
       ${(() => { const u = state.trades.some(t => t.action === 'buy' && t.source === 'loan') ? unusedLoanCash() : 0; return u > 0 ? `<div class="row sub"><span class="label">借了還沒用完(在交割戶)</span><span class="val" id="out-unusedLoanCash" style="white-space:nowrap;">NT$ ${fmt(u)}</span></div>
       <div class="muted" style="font-size:12px; margin:-2px 0 6px;">下次房貸買進會先用這筆;不算進自己的錢</div>` : ''; })()}
       <div class="bar-track"><div class="bar-fill" id="out-usedBar" style="width:${usedPct.toFixed(1)}%"></div></div>
-      <div class="grid2" style="margin-top:8px;">
-        <div class="field"><label>房貸額度上限 ${bigHint('lev-creditLimit', L.creditLimit)}</label><input type="number" inputmode="decimal" data-k="lev-creditLimit" value="${L.creditLimit || ''}"></div>
-        <div class="field"><label>目前年利率(%)</label><input type="number" inputmode="decimal" step="0.01" data-k="lev-annualRate" value="${L.annualRate || ''}"></div>
-      </div>
-      ${(L.rateHistory || []).length ? `
-      <div class="muted" style="margin-top:6px;">過去的利率(那段期間的利息照當時的利率算):</div>
-      ${L.rateHistory.map((e, i) => `
-      <div class="muted" style="margin-top:6px; font-size:12px;">${i ? esc(L.rateHistory[i - 1].until) + ' 起' : '最早'},到下面這天之前:</div>
-      <div class="erow" style="margin-top:4px; flex-wrap:nowrap;">
-        <input type="date" data-k="rate-until-${e.id}" value="${esc(e.until)}" style="flex:1 1 0; min-width:0;">
-        <input type="number" inputmode="decimal" step="0.01" data-k="rate-val-${e.id}" value="${e.rate}" style="flex:0 0 72px; width:72px; min-width:0;">
-        <span class="muted">%</span>
-        ${xDel('del-rate', e.id)}
-      </div>
-      ${rateDupKey === `rate-until-${e.id}` ? `<div class="muted neg" style="font-size:12px; margin-top:2px;">這一天已經有另一段了,沒有改。每一段的結束日要不一樣。</div>` : ''}`).join('')}` : ''}
-      <div class="muted" style="margin-top:6px;">銀行調利率時直接改「目前年利率」就好:已經借出去的錢,今天以前的利息照舊利率算,今天起照新利率。
-        生效日不是今天的話,改上面那段的日期。</div>
       <div class="row"><span class="label">剩餘可動用${plannedDrawAmount() ? '(已扣預定動用)' : ''}</span><span class="val" id="out-remainingLine">NT$ ${fmt(Math.max(0, L.creditLimit - r.usedAmount - plannedDrawAmount()))}</span></div>
       ${plannedDrawAmount() ? `<div class="row sub"><span class="label">網路銀行現在顯示(預定的 ${fmt(plannedDrawAmount())} 還沒轉出)</span><span class="val">NT$ ${fmt(Math.max(0, L.creditLimit - r.usedAmount))}</span></div>` : ''}
       <div class="row"><span class="label" id="out-nextInterestLabel">${nextLevInterest().label}</span><span class="val" id="out-monthlyInterest">NT$ ${fmt(nextLevInterest().amount)}</span></div>
@@ -6819,15 +6812,6 @@ function renderLeverage(){
       ${(() => { const mp = leverageMonthPrincipal(); return `
       <div class="row"><span class="label">本月最低還本${mp.estimate ? '(預估)' : ''}</span><span class="val" id="out-monthPrincipal">NT$ ${fmt(mp.amount)}</span></div>
       <div class="row"><span class="label" style="font-weight:700;" id="out-monthDueLabel">${monthDueLabel(mp)}</span><span class="val" id="out-monthDue" style="font-weight:800;">NT$ ${fmt(mp.amount + Math.round(levPeriodInterest(thisMonth())))}</span></div>`; })()}
-      <div class="field" style="margin-top:8px;"><label>每月最低還本(剩餘餘額的千分之幾)</label>
-        <input type="number" inputmode="decimal" step="0.1" data-k="lev-repayPermille" value="${L.repayPermille}"></div>
-      <div class="field"><label>每月繳款日(幾號,還本跟利息都記在這天)</label>
-        <input type="number" inputmode="numeric" min="1" max="31" step="1" data-k="lev-payDay" value="${L.payDay}"></div>
-      <div class="field"><label>房貸買進自動新增動用時,金額湊整到(自己先轉整數到交割戶的話選)</label>
-        <div class="seg">${[[0, '不湊整'], [1000, '千元'], [10000, '萬元']].map(([v, t]) =>
-          `<button class="seg-btn ${L.drawRound === v ? 'on' : ''}" data-act="draw-round" data-v="${v}">${t}</button>`).join('')}</div></div>
-      <button class="btn quiet" data-act="toggle-autointerest">${L.autoInterest ? '✓ 利息每月自動記入支出' : '利息不自動記帳(點此開啟)'}</button>
-      <button class="btn quiet" data-act="toggle-autorepay">${L.autoRepay ? `✓ 每月 ${L.payDay} 號自動記還本` : '不自動記還本(點此開啟)'}</button>
       ${(() => {
         const mm = loanMismatch();
         if (!mm) return '';
@@ -6847,10 +6831,39 @@ function renderLeverage(){
             </div>
           </div>`;
       })()}
+    </div>
+
+    ${cardOpen('st-loanset', `房貸設定`, { def:'closed', sub: L.creditLimit ? `額度 ${privacy ? '••••' : bigText(L.creditLimit) || fmt(L.creditLimit)} · 年利率 ${L.annualRate}%` : '⚠ 還沒填房貸額度', force: !!rateDupKey })}
+      <div class="grid2">
+        <div class="field"><label>房貸額度上限 ${bigHint('lev-creditLimit', L.creditLimit)}</label><input type="number" inputmode="decimal" data-k="lev-creditLimit" value="${L.creditLimit || ''}"></div>
+        <div class="field"><label>目前年利率(%)</label><input type="number" inputmode="decimal" step="0.01" data-k="lev-annualRate" value="${L.annualRate || ''}"></div>
+      </div>
+      ${(L.rateHistory || []).length ? `
+      <div class="muted" style="margin-top:6px;">過去的利率(那段期間的利息照當時的利率算):</div>
+      ${L.rateHistory.map((e, i) => `
+      <div class="muted" style="margin-top:6px; font-size:12px;">${i ? esc(L.rateHistory[i - 1].until) + ' 起' : '最早'},到下面這天之前:</div>
+      <div class="erow" style="margin-top:4px; flex-wrap:nowrap;">
+        <input type="date" data-k="rate-until-${e.id}" value="${esc(e.until)}" style="flex:1 1 0; min-width:0;">
+        <input type="number" inputmode="decimal" step="0.01" data-k="rate-val-${e.id}" value="${e.rate}" style="flex:0 0 72px; width:72px; min-width:0;">
+        <span class="muted">%</span>
+        ${xDel('del-rate', e.id)}
+      </div>
+      ${rateDupKey === `rate-until-${e.id}` ? `<div class="muted neg" style="font-size:12px; margin-top:2px;">這一天已經有另一段了,沒有改。每一段的結束日要不一樣。</div>` : ''}`).join('')}` : ''}
+      <div class="muted" style="margin-top:6px;">銀行調利率時直接改「目前年利率」就好:已經借出去的錢,今天以前的利息照舊利率算,今天起照新利率。
+        生效日不是今天的話,改上面那段的日期。</div>
+      <div class="field" style="margin-top:8px;"><label>每月最低還本(剩餘餘額的千分之幾)</label>
+        <input type="number" inputmode="decimal" step="0.1" data-k="lev-repayPermille" value="${L.repayPermille}"></div>
+      <div class="field"><label>每月繳款日(幾號,還本跟利息都記在這天)</label>
+        <input type="number" inputmode="numeric" min="1" max="31" step="1" data-k="lev-payDay" value="${L.payDay}"></div>
+      <div class="field"><label>房貸買進自動新增動用時,金額湊整到(自己先轉整數到交割戶的話選)</label>
+        <div class="seg">${[[0, '不湊整'], [1000, '千元'], [10000, '萬元']].map(([v, t]) =>
+          `<button class="seg-btn ${L.drawRound === v ? 'on' : ''}" data-act="draw-round" data-v="${v}">${t}</button>`).join('')}</div></div>
+      <button class="btn quiet" data-act="toggle-autointerest">${L.autoInterest ? '✓ 利息每月自動記入支出' : '利息不自動記帳(點此開啟)'}</button>
+      <button class="btn quiet" data-act="toggle-autorepay">${L.autoRepay ? `✓ 每月 ${L.payDay} 號自動記還本` : '不自動記還本(點此開啟)'}</button>
       <details class="tip" style="margin-top:10px;"><summary>自動記利息、自動還本怎麼運作</summary><div class="body">實際利率以銀行核定為準,這裡是用你填的假設值試算。${L.autoInterest
         ? '每月會在記帳自動產生一筆「房貸利息」支出;你把它刪掉就不會再補記那個月。'
         : ''}${L.autoRepay && L.repayPermille > 0
-        ? `每月 ${L.payDay} 號會在每筆動用底下自動記一筆還款(當時餘額的千分之 ${L.repayPermille}),借款餘額跟著減少、可動用額度跟著恢復;還本不算支出,不會進記帳。那個月已經自己記過還款就不另外記,刪掉自動那筆也不會再補。`
+        ? `每月 ${L.payDay} 號會在每筆動用底下自動記一筆還款(當時餘額的千分之 ${L.repayPermille}),借款餘額跟著減少、可動用額度跟著恢復;還本不算支出,不會進記帳。繳款日以前自己提前還的,照還之後的餘額照樣記;自己把那期扣款記成一筆還款就不另外記,刪掉自動那筆也不會再補。`
         : ''}</div></details>
     </div>
     `}
