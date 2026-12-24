@@ -4033,21 +4033,30 @@ async function fetchStockQuotes(auto = false){
       if (!res.ok) throw new Error('HTTP ' + res.status);
       body = await res.json();
     }finally{ if (timer) clearTimeout(timer); }
-    const got = new Map();
+    const got = new Map(), listed = new Set();
     (body && Array.isArray(body.data) ? body.data : []).forEach(q => {
       if (!q || typeof q !== 'object') return;
       const price = Number(q['6']);
+      if (typeof q['0'] === 'string') listed.add(q['0']);
       if (typeof q['0'] === 'string' && Number.isFinite(price) && price > 0) got.set(q['0'], q);
     });
     // 抓的途中雲端同步可能把 state.stocks 整個換掉:等回應回來才找要寫的那幾檔
-    const S = state.stocks, missed = [];
+    // 台股剛開盤(9:00~9:10)鉅亨網常常還沒有成交價(2026-12 診斷報告:每天 9:00~9:04 都「查不到 00685L、00631L」,
+    // 叫使用者檢查代號)。回應裡有那一筆但沒價格、或剛開盤時以前抓到過的,當成「還沒成交」:留著上次的價格、不記診斷
+    const opening = (() => { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m >= 9 * 60 && m < 9 * 60 + 10; })();
+    const S = state.stocks, missed = [], waiting = [];
     const fx = got.get('FX:USDTWD:FOREX');
     if (fx){ S.usd = num(fx['6']); S.usdTime = unixToLocal(Number(fx['200007'])); }
     let n = 0;
     S.holdings.forEach(h => {
       if (!stockCodeOk(h.code)) return;
       const q = got.get(sym(h.code));
-      if (!q){ if (!missed.includes(h.code)) missed.push(h.code); return; }
+      if (!q){
+        const wait = listed.has(sym(h.code)) || (opening && listed.size > 1 && stockMarket(h.code) === 'TW' && h.price > 0);
+        const arr = wait ? waiting : missed;
+        if (!arr.includes(h.code)) arr.push(h.code);
+        return;
+      }
       h.price = num(q['6']);
       h.chg = Number.isFinite(Number(q['11'])) ? num(q['11']) : 0;
       if (typeof q['200009'] === 'string' && q['200009']) h.name = q['200009'].slice(0, 60);
@@ -4055,11 +4064,12 @@ async function fetchStockQuotes(auto = false){
       stockFillBase(h);
       n++;
     });
+    const waitMsg = waiting.length ? waiting.join('、') + ' 還沒有今天的成交價,先用上次的' : '';
     if (!n && !fx){
-      stockMsg = '抓不到報價,維持原本的數字';
-      diag('股票', '抓不到任何報價');
+      stockMsg = waiting.length && !missed.length ? waitMsg : '抓不到報價,維持原本的數字';
+      if (missed.length || !waiting.length) diag('股票', '抓不到任何報價');
     }else{
-      stockMsg = missed.length ? '查不到:' + missed.join('、') + '(代號是否正確?)' : '';
+      stockMsg = [missed.length ? '查不到:' + missed.join('、') + '(代號是否正確?)' : '', waitMsg].filter(Boolean).join(';');
       if (missed.length) diag('股票', '查不到:' + missed.join('、'));
       if (!fx) stockMsg = (stockMsg ? stockMsg + ';' : '') + '匯率沒抓到,用上次的';
       syncStockAsset();

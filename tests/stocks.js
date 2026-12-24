@@ -424,6 +424,27 @@ await_(async () => {
   const levHtml = A.renderLeverage();
   must(levHtml.indexOf('data-drag-row="' + keys[keys.length - 1] + '"') < levHtml.indexOf('data-drag-row="' + keys[0] + '"'), '畫面照新順序');
 
+  console.log('剛開盤還沒成交價:不說代號錯、留著上次的價格');
+  // 2026-12 診斷報告:每天 9:00~9:04 都「查不到 00685L、00631L(代號是否正確?)」,其實是鉅亨網還沒有成交價
+  A.state = A.normalize({ stocks: { holdings: [{ id:'a', code:'00685L', shares:1000, cost:7, price:7.5 }, { id:'b', code:'2330', shares:1, cost:1000, price:2000 }], usd: 32 } });
+  const hA = () => S().holdings.find(h => h.id === 'a');
+  fetchImpl = reply([quote('FX:USDTWD:FOREX', 32, 0, ''), { '0': 'TWS:00685L:STOCK', '6': null, '11': null }, quote('TWS:2330:STOCK', 2100, 5, '台積電')]);
+  await A.fetchStockQuotes();
+  must(hA().price === 7.5 && /00685L 還沒有今天的成交價/.test(A.stockMsg) && !/代號/.test(A.stockMsg), '回應裡有那一筆但沒價格:' + A.stockMsg + ' / ' + hA().price);
+  const simKeep = simNow;
+  simNow = new RealDate('2026-10-29T09:02:00').getTime();
+  fetchImpl = reply([quote('FX:USDTWD:FOREX', 32, 0, ''), quote('TWS:2330:STOCK', 2100, 5, '台積電')]);
+  await A.fetchStockQuotes();
+  must(hA().price === 7.5 && /還沒有今天的成交價/.test(A.stockMsg) && !/代號/.test(A.stockMsg), '9:02 回應裡沒有那一筆、以前抓到過:' + A.stockMsg);
+  fetchImpl = reply([]);
+  await A.fetchStockQuotes();
+  must(/抓不到報價/.test(A.stockMsg), '9:02 整個回應是空的照樣說抓不到:' + A.stockMsg);
+  simNow = new RealDate('2026-10-29T10:30:00').getTime();
+  fetchImpl = reply([quote('FX:USDTWD:FOREX', 32, 0, ''), quote('TWS:2330:STOCK', 2100, 5, '台積電')]);
+  await A.fetchStockQuotes();
+  must(/查不到:00685L/.test(A.stockMsg), '10:30 還查不到才說代號:' + A.stockMsg);
+  simNow = simKeep;
+
   if (bugs.length){ console.log('發現 ' + bugs.length + ' 個問題:'); bugs.forEach(b => console.log('  ✗ ' + b)); process.exitCode = 1; }
   else console.log('股票分頁:沒有發現問題');
 });
