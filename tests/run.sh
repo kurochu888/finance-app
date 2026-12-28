@@ -38,6 +38,9 @@ node items.js || fail=1
 echo
 echo "=== 房貸還款(理財型每月還本、一般型本利攤還) ==="
 node loans.js || fail=1
+echo
+echo "=== 跨年(年度總結、快照、1 月扣款) ==="
+node newyear.js || fail=1
 node repayrule.js || fail=1
 node repayrule.js stuck || fail=1
 node legacyinterest.js || fail=1

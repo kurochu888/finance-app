@@ -871,8 +871,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這個 Artifact 的雲端資料庫,只有你的 Claude 帳號看得到。';
-const BUILD_VERSION = '2026-12-24 · 625b0a75c3';
-const BUILD_HASH = '625b0a75c3';
+const BUILD_VERSION = '2026-12-28 · 16d6fb82ab';
+const BUILD_HASH = '16d6fb82ab';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -8603,6 +8603,8 @@ function onForeground(fromTimer = false){
     if (tradeDraft.date === prev) tradeDraft.date = today;
     if (repayDraft.date === prev) repayDraft.date = today;   // 還款草稿也一樣(漏掉的話隔天記的還款日期是昨天)
     if (viewMonth === prev.slice(0, 7)) viewMonth = thisMonth();
+    // 年度總結也一樣:開著跨年(或隔年才回到前景)時還停在去年,要自己按 ▶(2026-12-24 跨年檢查抓到)
+    if (summaryYear === Number(prev.slice(0, 4))) summaryYear = Number(today.slice(0, 4));
     maybePostInterest();
     maybeSnapshot();
     maybeDailySnapshot();
