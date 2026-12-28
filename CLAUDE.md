@@ -168,6 +168,11 @@ id 沿用舊值以確保重複呼叫不會飄動。
 換算過的紀錄備註帶「(日期 分割換算)」標記,重按不會再乘一次(舊版分頁可能把 splitsAcked 丟掉寫回來)。
 不自動換算是因為使用者可能已經自己把舊紀錄改成分割後的數字。
 
+**漏掉的交易日(`missingTradingDays()`/`fillMissingDays()`,2026-12-28)**——更新報價只抓這個月,上個月最後幾天沒打開就永遠漏掉,
+缺口又不到 16 天、`findHistoryGap()` 看不出來。現在每次更新報價後,最近 14 個月有「平日、沒公布休市、歷史卻沒有」的月份各補抓一次;
+問過證交所確定沒有的(颱風假)記在 localStorage `financeHistNoData_v1`,不重問。收盤後證交所還沒公布時 `todayClosePending()` 每 20 分鐘再問、到 18:00。
+`trendAlertText()` 的說明分模式(`own` 兩檔分開/`exposure`/`any` 給 signal-check),改曝險卡規則時要一起看。測試 `tests/missingdays.js`。
+
 **證交所請求節流(`twseJson()`)**——所有對證交所的請求都要走它:排隊、間隔 `TWSE_GAP_MS`(2 秒),
 連續失敗 5 次進入 20 分鐘冷卻(存 localStorage),冷卻中直接丟 `TwseBlocked`。每個請求 20 秒逾時(`TWSE_TIMEOUT_MS`,2026-11-30:舊網址 `indicesReport/MI_5MINS_HIST` 從 10/30 起連線掛著不回應,沒有逾時時整條隊伍卡死、報價停了一個月;網址都改用 `rwd/zh/...`,測試 `tests/twsehang.js`)。不要再直接 `fetch()`
 證交所,也不要用 `Promise.all` 繞過排隊;第一次抓完整歷史因此要約 10 分鐘,這是刻意的取捨。

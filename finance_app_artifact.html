@@ -871,8 +871,8 @@ let state = emptyState();
      · 網頁版           → Firebase Firestore,需用 Google 帳號登入
    兩者都沒有時就只存本機 localStorage,功能完全不受影響。      */
 const STORAGE_NOTE = '資料存在這個 Artifact 的雲端資料庫,只有你的 Claude 帳號看得到。';
-const BUILD_VERSION = '2026-12-28 · 16d6fb82ab';
-const BUILD_HASH = '16d6fb82ab';
+const BUILD_VERSION = '2026-12-28 · d328738f62';
+const BUILD_HASH = 'd328738f62';
 const DOC_PATH = 'state/finance';
 const LEGACY_DOC_PATH = 'state/leverage';
 const BACKTEST_DOC_PATH = 'state/backtestHistory';   // Claude Artifact 版用,跟主資料分開的獨立文件
@@ -2267,6 +2267,60 @@ function trendDrawdown(it){
   const last = hist[hist.length - 1];
   return { from: hist[0].d, cur: (last.c / peak.c - 1) * 100, peak, mdd: mdd * 100, mddPeak, mddLow };
 }
+/* 歷史收盤價中間漏掉的交易日(2026-12-28)。更新報價只抓「這個月」:12/30 看過、1/4 再打開,12/31 就永遠不見了,
+   缺口又不到 HISTORY_GAP_DAYS,findHistoryGap() 看不出來;均線照錯的天數算,漏掉的剛好是跌破出場線那天就沒有 🔔。
+   漏掉 = 平日、證交所沒公布休市、歷史裡卻沒有。颱風假、休市日清單沒有的年份(清單只留去年起)也會長這樣,所以那個月問過證交所、
+   確定沒有的記在 localStorage(每台裝置各自,不進 state),不會每次都重問。只看回補涵蓋的 BACKFILL_MONTHS 個月。 */
+const HIST_NODATA_KEY = 'financeHistNoData_v1';   // { 代號: [證交所確認沒有收盤價的平日] }
+function histNoData(){
+  try{ const x = JSON.parse(localStorage.getItem(HIST_NODATA_KEY) || 'null'); if (x && typeof x === 'object' && !Array.isArray(x)) return x; }catch(e){}
+  return {};
+}
+function missingTradingDays(it){
+  const hist = it.priceHistory || [];
+  if (hist.length < 2) return [];
+  const have = new Set(hist.map(h => h.d)), known = histNoData()[it.id];
+  const skip = new Set(Array.isArray(known) ? known : []);
+  const floor = shiftMonth(thisMonth(), 1 - BACKFILL_MONTHS) + '-01', last = hist[hist.length - 1].d, out = [];
+  for (let d = hist[0].d > floor ? hist[0].d : floor; d < last; d = addDaysISO(d, 1)){
+    if (!have.has(d) && !skip.has(d) && !marketClosed(d)) out.push(d);
+  }
+  return out;
+}
+/* ym 那個月剛跟證交所拿過(已經併進歷史):還是沒有的平日記成「確定沒有」。這個月只認到回應裡最後一筆以前,後面的可能只是還沒公布 */
+function noteHistNoData(it, ym, rows){
+  const got = (rows || []).map(r => Array.isArray(r) ? rocToISO(r[0]) : '').filter(d => d.slice(0, 7) === ym).sort();
+  if (!got.length) return;
+  const upTo = ym < thisMonth() ? ym + '-99' : got[got.length - 1];
+  const days = missingTradingDays(it).filter(d => d.slice(0, 7) === ym && d < upTo);
+  if (!days.length) return;
+  const all = histNoData(), floor = shiftMonth(thisMonth(), 1 - BACKFILL_MONTHS);
+  all[it.id] = (Array.isArray(all[it.id]) ? all[it.id] : []).filter(d => String(d) >= floor).concat(days);
+  try{ localStorage.setItem(HIST_NODATA_KEY, JSON.stringify(all)); }catch(e){}
+}
+/* 有漏的月份各補抓一次。抓失敗就留著,下次更新報價再試 */
+async function fillMissingDays(){
+  if (backfillBusy) return;
+  const targets = activeInstruments().filter(it => it.auto && /^[0-9A-Za-z]{3,8}$/.test(it.id)).map(it => ({ key: it.key, id: it.id }));
+  for (const t of targets){
+    const it0 = findInstrumentByKey(t.key), before = it0 ? missingTradingDays(it0) : [];
+    for (const ym of [...new Set(before.map(d => d.slice(0, 7)))]){
+      try{
+        const j = await twseJson(TWSE_STOCK + encodeURIComponent(t.id) + '&date=' + ym.replace('-', '') + '01');
+        const live = findInstrumentByKey(t.key);   // 等待期間雲端同步可能換掉整個 state,重新找
+        if (!live || live.id !== t.id || j.stat !== 'OK' || !Array.isArray(j.data) || !j.data.length) continue;
+        live.priceHistory = mergeHistory(live.priceHistory, closedRows(j.data), PRICE_HIST_KEEP, live.splits || (live.splits = []), live.id);
+        noteHistNoData(live, ym, j.data);
+      }catch(e){ if (e instanceof TwseBlocked) return; }
+    }
+    const live = findInstrumentByKey(t.key), have = new Set(live ? live.priceHistory.map(h => h.d) : []);
+    const filled = before.filter(d => have.has(d));
+    if (filled.length){
+      diag('報價', `${t.id} 補回漏掉的收盤價 ${filled.length} 天(${filled[0]}~${filled[filled.length - 1]})`);
+      scheduleSave();
+    }
+  }
+}
 async function fetchQuotes(manual){
   if (!QUOTES_ENABLED || quoteBusy) return;
   if (twseCooldownLeft() > 0){
@@ -2337,6 +2391,7 @@ async function fetchQuotes(manual){
       quoteMsg = quoteMsg ? quoteMsg + ';歷史' + backfillMsg : '歷史' + backfillMsg;
     }
   }
+  await fillMissingDays();   // 放在回補後面:剛回補過的月份已經問過了,不用再問一次
   // 自動抓取可能在使用者打字時完成,別把游標和輸入到一半的內容洗掉
   if (document.activeElement && document.activeElement.tagName === 'INPUT'){
     if (currentTab === 'leverage') refreshLeverage();
@@ -2351,7 +2406,16 @@ function maybeAutoQuote(onlyNewClose = false){   // onlyNewClose:計時器叫的
   // 一小時內不重覆抓;被擋冷卻中也不抓。但上次抓是在最近一次收盤(台灣時間 13:35)之前的話照抓:
   // 13:00 抓過、13:50 再打開,以前要等到一小時後才會拿到今天的收盤價,這段時間訊號跟 🔔 都還是昨天的
   const now = Date.now();
-  if (((!onlyNewClose && now - last > 3600000) || last < lastCloseCutoff(now)) && !twseCooldownLeft()) fetchQuotes(false);
+  if (((!onlyNewClose && now - last > 3600000) || last < lastCloseCutoff(now) || (now - last > CLOSE_RETRY_MS && todayClosePending(now))) && !twseCooldownLeft()) fetchQuotes(false);
+}
+/* 收盤後抓過了、今天的收盤價卻還沒進歷史 = 證交所那時還沒公布(2026-12-28):每 CLOSE_RETRY_MS 再問一次。
+   以前計時器看到「13:35 之後抓過」就不再抓,一直開在前景的分頁整天拿不到當天收盤、沒有 🔔。
+   只試到台灣時間 18:00:颱風假那天一直不會有,不要整晚問 */
+const CLOSE_RETRY_MS = 20 * 60000;
+function todayClosePending(nowMs){
+  const tp = new Date(nowMs + 8 * 3600000), m = tp.getUTCHours() * 60 + tp.getUTCMinutes(), today = tp.toISOString().slice(0, 10);
+  if (m < 13 * 60 + 35 || m >= 18 * 60 || marketClosed(today)) return false;
+  return activeInstruments().some(it => it.auto && /^[0-9A-Za-z]{3,8}$/.test(it.id) && !(it.priceHistory || []).some(h => h.d === today));
 }
 /* 最近一次「台灣時間 13:35」(收盤價確定、closedRows 開始收當天那筆)的時間點,不管是不是交易日 */
 function lastCloseCutoff(nowMs){
@@ -2385,7 +2449,11 @@ async function backfillHistory(){
         const j = await twseJson(TWSE_STOCK + encodeURIComponent(target.id) + '&date=' + monthParam(offset));
         if (j.stat === 'OK' && Array.isArray(j.data) && j.data.length){
           const live = findInstrumentByKey(target.key);
-          if (live) live.priceHistory = mergeHistory(live.priceHistory, closedRows(j.data), PRICE_HIST_KEEP, live.splits || (live.splits = []), live.id);
+          if (live){
+            live.priceHistory = mergeHistory(live.priceHistory, closedRows(j.data), PRICE_HIST_KEEP, live.splits || (live.splits = []), live.id);
+            const m = monthParam(offset);
+            noteHistNoData(live, m.slice(0, 4) + '-' + m.slice(4, 6), j.data);
+          }
           monthsOk++;
         }
       }catch(e){
@@ -5945,7 +6013,9 @@ function trendChanges(){
   });
 }
 /* 提醒的標題跟該做的事,總覽頁跟訊號分頁共用一份文字 */
-function trendAlertText(t, it){
+/* mode:'own' = 接刀只用自有資金,兩檔分開算,一檔出場另一檔續抱就不用動(以前照舊規則寫「另一檔通常也要一起賣」,跟卡片相反,2026-12-28);
+   'exposure' = 照曝險比例,兩檔取比較保守的;'any' = 不知道使用者用哪個(signal-check.js),只叫人看卡片 */
+function trendAlertText(t, it, mode = state.leverage.exposureTargets.mode){
   const was = it.trend.lastSeenStatus, name = esc(it.id || it.name);
   // 正2 的買賣金額以「正2 曝險目標」卡為準:目標取兩檔裡比較保守的那個(一檔轉弱就一起保守),
   // 所以一檔出場時卡片會叫兩檔都減碼,一檔先加碼時卡片可能顯示不用動。提醒不能只說「這一檔」,不然跟卡片打架
@@ -5954,15 +6024,19 @@ function trendAlertText(t, it){
   const layer = t.status === 'WAIT_RECOVER' && t.pyramidCount > 0 && (was === 'WAIT_RECOVER' || was !== 'HOLD');
   if (layer)
     return { title: `${name} 接刀加碼第 ${t.pyramidCount} 層`,
-             body: lev2 ? `照${card}的加碼金額買進;卡片如果顯示不用動,代表另一檔還沒到這一層(兩檔取比較保守的),先不用買。買了就到「紀錄」分頁記一筆,再按知道了。`
+             body: lev2 && mode === 'own' ? `照${card}上這一檔的金額,用它自己的自有資金買進,不動用房貸;另一檔照它自己的訊號。買了就到「紀錄」分頁記一筆,再按知道了。`
+                 : lev2 && mode === 'any' ? `要不要買、買多少看${card}。買了就到「紀錄」分頁記一筆,再按知道了。`
+                 : lev2 ? `照${card}的加碼金額買進;卡片如果顯示不用動,代表另一檔還沒到這一層(兩檔取比較保守的),先不用買。買了就到「紀錄」分頁記一筆,再按知道了。`
                         : `這一檔的訊號是加碼一層。買了就到「紀錄」分頁記一筆,再按知道了。` };
   if (t.status === 'WAIT_RECOVER' && was === 'HOLD')
     return { title: `${name} 跌破出場線`,
-             body: lev2 ? `照${card}的減碼金額賣出——正2 兩檔一起看,一檔出場整組目標就降下來,另一檔通常也要一起賣。賣完到「紀錄」分頁記一筆(有還房貸的話也記還款),再按知道了。`
+             body: lev2 && mode === 'own' ? `照${card}把這一檔賣光、按卡片的金額還房貸;另一檔還在續抱就不用動。賣完到「紀錄」分頁記一筆(還房貸也記還款),再按知道了。`
+                 : lev2 && mode === 'any' ? `要賣多少、另一檔要不要動,看${card}。賣完到「紀錄」分頁記一筆(有還房貸的話也記還款),再按知道了。`
+                 : lev2 ? `照${card}的減碼金額賣出——正2 兩檔一起看,一檔出場整組目標就降下來,另一檔通常也要一起賣。賣完到「紀錄」分頁記一筆(有還房貸的話也記還款),再按知道了。`
                         : `訊號是這一檔全部賣出。賣完到「紀錄」分頁記一筆,再按知道了。` };
   if (t.status === 'HOLD')
     return { title: `${name} 轉回續抱(HOLD)`,
-             body: `原本是「${esc(was)}」。${lev2 ? `照${card}把曝險調到目標(兩檔都轉成 HOLD 才會是續抱目標),調整完按「已調整完成」——之後續抱期間不再提示加碼/減碼。` : '這只是訊號,買賣要自己到「紀錄」分頁記一筆。'}` };
+             body: `原本是「${esc(was)}」。${lev2 && mode !== 'exposure' ? `照${card}:另一檔還在接刀的話可能先不用動,兩檔都續抱才照續抱目標調整,調整完按「已調整完成」。` : lev2 ? `照${card}把曝險調到目標(兩檔都轉成 HOLD 才會是續抱目標),調整完按「已調整完成」——之後續抱期間不再提示加碼/減碼。` : '這只是訊號,買賣要自己到「紀錄」分頁記一筆。'}` };
   return { title: `${name} 狀態變成${t.status === 'WAIT_RECOVER' ? '接刀中(WAIT_RECOVER)' : t.status}`,
            body: `原本是「${esc(was)}」。${lev2 ? `照${card}的金額調整,調整完按「已調整完成」——這一層之後漲跌不再提示加碼/減碼。` : '這只是訊號,買賣要自己到「紀錄」分頁記一筆。'}` };
 }

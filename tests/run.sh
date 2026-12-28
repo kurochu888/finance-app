@@ -30,6 +30,9 @@ echo
 echo "=== 證交所網址不回應時逾時、不卡住後面的請求 ==="
 node twsehang.js || fail=1
 echo
+echo "=== 漏抓的收盤價(跨月、還沒公布)、🔔 說明 ==="
+node missingdays.js || fail=1
+echo
 echo "=== 新版提示(checkForUpdate) ==="
 node update.js || fail=1
 echo

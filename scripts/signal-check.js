@@ -204,7 +204,7 @@ function evaluate(it, fake = false){
     // 提醒文字用 app 的同一份(trendAlertText),「上次看過的」當成前一天的狀態
     it.trend.lastSeenStatus = fake && !changed ? (t.status === 'HOLD' ? 'WAIT_RECOVER' : 'HOLD') : prev.status;
     it.trend.lastSeenLayers = prev.pyramidCount;
-    const a = A.trendAlertText(t, it);
+    const a = A.trendAlertText(t, it, 'any');   // 這裡不知道使用者的曝險模式,只叫人看卡片
     alerts.push({
       title: `🔔 ${t.lastDate} ${plain(a.title)}`,
       body: [
